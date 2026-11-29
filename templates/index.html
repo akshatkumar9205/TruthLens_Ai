@@ -92,6 +92,7 @@ main { flex: 1; width: 100%; max-width: 1000px; margin: auto; padding: 55px 22px
 }
 .card h2 { font-size: 16px; margin: 0 0 5px; }
 .muted { color: var(--muted); font-size: 12px; }
+.muted a { color: var(--blue); }
 
 /* ---------- Input and buttons ---------- */
 textarea {
@@ -110,6 +111,7 @@ button { border: 0; border-radius: 10px; padding: 12px 17px; font-weight: 750; c
 button:disabled { opacity: .55; cursor: wait; }
 .primary { background: linear-gradient(100deg, #7792ff, #55d5e4); color: #071225; }
 .secondary { background: #1a2741; color: #cbd6ef; border: 1px solid #30415f; }
+.small { padding: 8px 12px; font-size: 12px; margin-top: 12px; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
 :focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 
@@ -122,6 +124,26 @@ button:disabled { opacity: .55; cursor: wait; }
 }
 .sample:hover { color: #a9bbff; }
 
+/* ---------- Check history ---------- */
+.side-title { margin-top: 26px !important; }
+.hist-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  color: var(--text);
+  border: 0;
+  border-bottom: 1px solid #ffffff12;
+  border-radius: 0;
+  padding: 11px 0;
+  font-weight: 500;
+  font-size: 13px;
+}
+.hist-item:hover { color: #a9bbff; }
+.hist-text { overflow-wrap: anywhere; }
+
 /* ---------- Result card ---------- */
 .result { display: none; margin-top: 18px; }
 .result.show { display: block; }
@@ -131,6 +153,7 @@ button:disabled { opacity: .55; cursor: wait; }
   border-radius: 8px;
   font-weight: 750;
 }
+.badge.mini { padding: 3px 8px; font-size: 10px; flex-shrink: 0; white-space: nowrap; }
 .badge.real { background: #12301f; color: #7ee2a0; }
 .badge.fake { background: #3a1820; color: #ff8f9f; }
 .badge.partially-true { background: #332d20; color: #ffcf7d; }
@@ -147,6 +170,34 @@ button:disabled { opacity: .55; cursor: wait; }
   color: var(--muted);
   font-size: 12px;
 }
+
+/* ---------- About / How it works ---------- */
+.about-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 26px;
+  margin-top: 16px;
+}
+.about-grid h3 { font-size: 14px; margin: 0 0 12px; }
+.step { display: flex; gap: 12px; margin-bottom: 14px; }
+.step-num {
+  flex: 0 0 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #172440;
+  border: 1px solid #35466b;
+  color: var(--cyan);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 750;
+  font-size: 13px;
+}
+.step-body b { display: block; font-size: 14px; }
+.step-body span { color: var(--muted); font-size: 13px; }
+.verdict-list p { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
+.about-list { margin: 0 0 18px; padding-left: 18px; color: var(--muted); font-size: 13px; }
+.about-list li { margin-bottom: 6px; }
 
 /* ---------- Country news section ---------- */
 .news-view { display: none; }
@@ -208,6 +259,11 @@ select.country-select {
   font-size: 12px;
   margin-top: auto;
 }
+.news-check-btn {
+  align-self: flex-start;
+  padding: 7px 12px;
+  font-size: 12px;
+}
 .news-more-wrap {
   margin-top: 16px;
   text-align: center;
@@ -224,6 +280,7 @@ footer {
 /* ---------- Phones ---------- */
 @media (max-width: 760px) {
   .layout { grid-template-columns: 1fr; }
+  .about-grid { grid-template-columns: 1fr; }
   main { padding-top: 35px; }
 }
 </style>
@@ -255,9 +312,9 @@ footer {
     <!-- Left side: input + result -->
     <div class="card">
       <h2>News analyzer</h2>
-      <div class="muted">Paste a headline, claim or short article (up to 2,000 characters)</div>
+      <div class="muted">Paste a headline, claim, short article or a news link (up to 2,000 characters)</div>
 
-      <textarea id="news" maxlength="2000" placeholder="Paste news content here..."></textarea>
+      <textarea id="news" maxlength="2000" placeholder="Paste a headline, claim or news link here..."></textarea>
 
       <div class="actions">
         <button class="primary" id="analyze">Check this claim</button>
@@ -271,6 +328,7 @@ footer {
         <p><span class="badge" id="label"></span></p>
         <p id="confidence"></p>
         <p class="warn" id="conflict" hidden>⚠ Reliable sources disagree on this claim.</p>
+        <p class="muted" id="checked-page" hidden></p>
         <p id="explanation"></p>
         <h3 class="src-title" id="src-title">Sources used</h3>
         <ul class="sources" id="sources"></ul>
@@ -278,7 +336,7 @@ footer {
       </div>
     </div>
 
-    <!-- Right side: sample claims -->
+    <!-- Right side: sample claims + history -->
     <aside class="card">
       <h2>Try a sample</h2>
       <p class="muted">Click one to load it</p>
@@ -286,9 +344,53 @@ footer {
       <div class="sample" data-text="5G mobile towers spread the coronavirus.">⚠ Likely fake: 5G claim</div>
       <div class="sample" data-text="Mount Everest is the tallest mountain on Earth.">? Partly true: Everest</div>
       <div class="sample" data-text="Electric cars produce zero emissions.">? Partly true: electric cars</div>
+
+      <h2 class="side-title">Recent checks</h2>
+      <p class="muted" id="history-empty">Your last 10 checks will appear here. They are saved only in this browser.</p>
+      <div id="history-list"></div>
+      <button type="button" class="secondary small" id="clear-history" hidden>Clear history</button>
+
       <div class="note">For reliable verification, compare the claim with primary sources and independent reputable reporting.</div>
     </aside>
 
+  </section>
+
+  <!-- About / How it works -->
+  <section class="card" id="about-view" style="margin-top:18px">
+    <h2>How it works</h2>
+    <div class="muted">What happens when you press “Check this claim”</div>
+
+    <div class="about-grid">
+      <div>
+        <h3>The steps</h3>
+        <div class="step"><div class="step-num">1</div><div class="step-body"><b>You paste a claim</b><span>A headline, a short article, or a link to a news page.</span></div></div>
+        <div class="step"><div class="step-num">2</div><div class="step-body"><b>We look for evidence</b><span>We search Google for reliable reporting and fact-checks about the claim.</span></div></div>
+        <div class="step"><div class="step-num">3</div><div class="step-body"><b>An AI weighs the evidence</b><span>It reads only the sources we found, prefers fact-checkers and established outlets, and cannot invent links.</span></div></div>
+        <div class="step"><div class="step-num">4</div><div class="step-body"><b>You see the result</b><span>A verdict, a confidence level, a short explanation and the sources used.</span></div></div>
+
+        <h3 style="margin-top:22px">What the verdicts mean</h3>
+        <div class="verdict-list">
+          <p><span class="badge real mini">REAL</span> Clearly supported by reliable sources.</p>
+          <p><span class="badge fake mini">FAKE</span> Clearly contradicted by reliable sources or fact-checkers.</p>
+          <p><span class="badge partially-true mini">PARTIALLY TRUE</span> Some parts are true, others are false or lack context.</p>
+          <p><span class="badge unverified mini">UNVERIFIED</span> Too little evidence, sources disagree, or it is not a checkable claim.</p>
+        </div>
+      </div>
+
+      <div>
+        <h3>Good to know</h3>
+        <ul class="about-list">
+          <li>This is an assessment, not absolute truth. The AI can misread sources, and search results can be wrong or biased.</li>
+          <li>Very new stories often have few sources, so “Unverified” is an honest answer for them.</li>
+          <li>Satire, opinions, jokes and non-English claims are hard for this tool.</li>
+          <li>Many news sites block automated readers. If a link fails, copy the headline and paste it instead.</li>
+          <li>A link check uses the page’s headline and opening text, not the whole article.</li>
+          <li>Please do not paste private or personal information.</li>
+          <li>Your recent checks are stored only in your own browser, and you can clear them any time.</li>
+          <li>The site uses free services with daily limits, so it may sometimes ask you to wait.</li>
+        </ul>
+      </div>
+    </div>
   </section>
 
   <!-- Separate News view (opens when clicking News in the header) -->
@@ -352,6 +454,24 @@ function showResult(data) {
 
   document.getElementById("confidence").textContent = "Confidence: " + (data.confidence || "LOW");
   document.getElementById("conflict").hidden = !data.sources_conflict;
+
+  // When a link was checked, show which page we read
+  const checked = document.getElementById("checked-page");
+  checked.textContent = "";
+  if (data.checked_title && /^https?:\/\//.test(data.source_url || "")) {
+    checked.append("Checked page: ");
+    const pageLink = document.createElement("a");
+    pageLink.href = data.source_url;
+    pageLink.target = "_blank";
+    pageLink.rel = "noopener noreferrer";
+    pageLink.textContent = data.checked_title;
+    checked.appendChild(pageLink);
+    checked.append(" (headline and opening text only)");
+    checked.hidden = false;
+  } else {
+    checked.hidden = true;
+  }
+
   document.getElementById("explanation").textContent = data.explanation || "";
 
   const list = document.getElementById("sources");
@@ -373,6 +493,77 @@ function showResult(data) {
   result.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
+// ---------- Check history (saved only in this browser) ----------
+const HISTORY_KEY = "truthlens_history_v1";
+const HISTORY_MAX = 10;
+const historyList = document.getElementById("history-list");
+const historyEmpty = document.getElementById("history-empty");
+const clearHistoryBtn = document.getElementById("clear-history");
+
+function loadHistory() {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];   // storage blocked or data damaged: start fresh
+  }
+}
+
+function saveHistory(items) {
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(items));
+  } catch (e) {
+    /* storage full or blocked: history just won't be saved */
+  }
+}
+
+function renderHistory() {
+  const items = loadHistory();
+  historyList.textContent = "";
+  historyEmpty.hidden = items.length > 0;
+  clearHistoryBtn.hidden = items.length === 0;
+
+  items.forEach(function (h) {
+    if (!h || typeof h.claim !== "string" || !h.data) return;
+    const verdict = String(h.data.verdict || "UNVERIFIED");
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "hist-item";
+
+    const badge = document.createElement("span");
+    badge.className = "badge mini " + verdict.toLowerCase().replace(/ /g, "-");
+    badge.textContent = verdict;
+
+    const text = document.createElement("span");
+    text.className = "hist-text";
+    text.textContent = h.claim.length > 90 ? h.claim.slice(0, 90) + "…" : h.claim;
+
+    btn.append(badge, text);
+    btn.addEventListener("click", function () {
+      news.value = h.claim;
+      showResult(h.data);
+      statusEl.textContent = 'Showing a saved result. Click "Check this claim" to check again.';
+    });
+    historyList.appendChild(btn);
+  });
+}
+
+function addToHistory(claim, data) {
+  const items = loadHistory().filter(function (h) { return h && h.claim !== claim; });
+  items.unshift({ claim: claim, time: Date.now(), data: data });
+  saveHistory(items.slice(0, HISTORY_MAX));
+  renderHistory();
+}
+
+clearHistoryBtn.addEventListener("click", function () {
+  saveHistory([]);
+  renderHistory();
+});
+
+renderHistory();   // show saved history when the page opens
+
 // Send the claim to our Flask backend
 analyzeBtn.addEventListener("click", async function () {
   const claim = news.value.trim();
@@ -383,7 +574,9 @@ analyzeBtn.addEventListener("click", async function () {
 
   analyzeBtn.disabled = true;
   result.classList.remove("show");
-  statusEl.textContent = "Searching Google and analysing sources…";
+  statusEl.textContent = /^https?:\/\//i.test(claim)
+    ? "Reading the page, then searching Google and analysing sources…"
+    : "Searching Google and analysing sources…";
 
   try {
     const response = await fetch("/api/check", {
@@ -399,6 +592,7 @@ analyzeBtn.addEventListener("click", async function () {
       throw new Error(data.error || "Something went wrong. Please try again.");
     }
     showResult(data);
+    addToHistory(claim, data);
     statusEl.textContent = "Analysis complete.";
   } catch (err) {
     if (err instanceof TypeError) {
@@ -416,6 +610,7 @@ analyzeBtn.addEventListener("click", async function () {
   const openBtn = document.getElementById("open-news-btn");
   const newsBtnLabel = document.getElementById("news-btn-label");
   const analyzerView = document.getElementById("analyzer-view");
+  const aboutView = document.getElementById("about-view");
   const newsView = document.getElementById("news-view");
   const countrySelect = document.getElementById("country-select");
   const newsGrid = document.getElementById("news-grid");
@@ -449,6 +644,14 @@ analyzeBtn.addEventListener("click", async function () {
     }
   }
 
+  // Remove the " - Outlet name" ending from a headline
+  function cleanTitle(item) {
+    let t = item.title || "";
+    const suffix = " - " + (item.source || "");
+    if (item.source && t.endsWith(suffix)) t = t.slice(0, -suffix.length);
+    return t;
+  }
+
   function renderHeadlineCard(item) {
     const article = document.createElement("article");
     article.className = "news-item";
@@ -467,7 +670,20 @@ analyzeBtn.addEventListener("click", async function () {
     meta.className = "news-meta";
     meta.textContent = formatPublishedTime(item.published);
 
-    article.append(tag, a, meta);
+    // Button: copy this headline into the analyzer (does not run a check by itself)
+    const checkBtn = document.createElement("button");
+    checkBtn.type = "button";
+    checkBtn.className = "secondary news-check-btn";
+    checkBtn.textContent = "Check this headline";
+    checkBtn.addEventListener("click", function () {
+      news.value = cleanTitle(item);
+      setNewsView(false);
+      statusEl.textContent = 'Headline loaded. Click "Check this claim" when you are ready.';
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      news.focus();
+    });
+
+    article.append(tag, a, meta, checkBtn);
     return article;
   }
 
@@ -527,6 +743,7 @@ analyzeBtn.addEventListener("click", async function () {
   function setNewsView(isOpen) {
     newsView.classList.toggle("open", isOpen);
     if (analyzerView) analyzerView.classList.toggle("hidden-view", isOpen);
+    if (aboutView) aboutView.classList.toggle("hidden-view", isOpen);
     openBtn.setAttribute("aria-expanded", String(isOpen));
     if (newsBtnLabel) newsBtnLabel.textContent = isOpen ? "Analyzer" : "News";
 
