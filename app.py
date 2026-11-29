@@ -7,6 +7,7 @@ from flask_limiter.util import get_remote_address            # identifies a visi
 from search_tools import google_search, fact_check_search    # our search functions
 from verdict import get_verdict                              # our AI function
 from news_feed import get_country_news, COUNTRY_EDITIONS     # country RSS headlines (no Serper/query)
+from link_tools import looks_like_url, get_page_text         # link support
 
 app = Flask(__name__)                                        # create the web app
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)               # trust one proxy layer for visitor IPs
@@ -81,10 +82,21 @@ def check():
     if len(claim) > 2000:                                    # too long
         return jsonify(error="Please keep it under 2000 characters."), 400
 
+    extra = {}                                               # extra info to show when a link was checked
+    if looks_like_url(claim):                                # the user pasted a link
+        try:
+            page = get_page_text(claim)                      # open the page and read its text
+        except ValueError as e:
+            return jsonify(error=str(e)), 400                # friendly message for the user
+        extra = {"checked_title": page["title"], "source_url": claim}
+        claim = page["text"]                                 # from here on we check the page's text
+        if len(claim) < 40:                                  # nothing useful found (paywall, JavaScript page)
+            return jsonify(error="I couldn't read enough text from that page. Try pasting the headline instead."), 400
+
     key = cache_key(claim)                                   # tidy version of the claim
     hit = CACHE.get(key)                                     # did we already answer this?
     if hit and time.time() - hit[0] < CACHE_SECONDS:         # yes, and it is still fresh
-        return jsonify(hit[1])                               # reuse it: no Serper or Gemini credit used
+        return jsonify({**hit[1], **extra})                  # reuse it: no Serper or Gemini credit used
 
     evidence = []                                            # all evidence goes in this list
     try:
@@ -99,9 +111,10 @@ def check():
         print("Search failed:", e)                           # check the terminal if results are empty
 
     if not evidence:                                         # nothing found = honest "don't know" (not cached)
-        return jsonify(verdict="UNVERIFIED", confidence="LOW", sources=[], sources_conflict=False,
-                       explanation="I could not find any sources about this claim, so I can't assess it. "
-                                   "That does not mean it is false; it may be very new or very local.")
+        return jsonify({"verdict": "UNVERIFIED", "confidence": "LOW", "sources": [], "sources_conflict": False,
+                        "explanation": "I could not find any sources about this claim, so I can't assess it. "
+                                       "That does not mean it is false; it may be very new or very local.",
+                        **extra})
     try:
         result = get_verdict(claim, evidence)                # AI verdict
     except Exception as e:
@@ -111,7 +124,7 @@ def check():
     if len(CACHE) >= MAX_CACHE:                              # cache full?
         CACHE.pop(next(iter(CACHE)))                         # remove the oldest saved answer
     CACHE[key] = (time.time(), result)                       # save this answer for next time
-    return jsonify(result)
+    return jsonify({**result, **extra})                      # send the answer (plus link info if any)
 
 
 if __name__ == "__main__":
