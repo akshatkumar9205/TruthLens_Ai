@@ -6,6 +6,7 @@ from flask_limiter import Limiter                            # limits requests
 from flask_limiter.util import get_remote_address            # identifies a visitor by IP
 from search_tools import google_search, fact_check_search    # our search functions
 from verdict import get_verdict                              # our AI function
+from news_feed import get_country_news, COUNTRY_EDITIONS     # country RSS headlines (no Serper/query)
 
 app = Flask(__name__)                                        # create the web app
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)               # trust one proxy layer for visitor IPs
@@ -15,16 +16,58 @@ CACHE = {}                                                   # saved answers: {c
 CACHE_SECONDS = 24 * 60 * 60                                 # keep an answer for 24 hours
 MAX_CACHE = 500                                              # never store more than 500 answers
 
+COUNTRY_HEADERS = (
+    "CF-IPCountry",
+    "X-Country-Code",
+    "X-Vercel-IP-Country",
+    "CloudFront-Viewer-Country",
+)
+SUPPORTED_COUNTRIES = set(COUNTRY_EDITIONS.keys())
+
+
+def detect_country() -> str:
+    explicit = (request.args.get("country") or "").strip().upper()
+    if explicit in SUPPORTED_COUNTRIES:
+        return explicit
+
+    for header in COUNTRY_HEADERS:
+        val = (request.headers.get(header) or "").strip().upper()
+        if val in SUPPORTED_COUNTRIES:
+            return val
+
+    return "IN"
+
+
 def cache_key(claim):
     return re.sub(r"\s+", " ", claim.lower()).strip()        # lowercase + collapse spaces so tiny differences match
 
+
 @app.route("/")                                              # home page
 def home():
-    return render_template("index.html")                     # show templates/index.html
+    country = detect_country()
+    headlines = get_country_news(country)
+    return render_template(
+        "index.html",
+        headlines=headlines,
+        selected_country=country,
+    )
+
+
+@app.route("/api/news")                                       # country headlines endpoint (no limit)
+def api_news():
+    country = detect_country()
+    articles = get_country_news(country)
+    return jsonify({
+        "country": country,
+        "count": len(articles),
+        "articles": articles,
+    })
+
 
 @app.errorhandler(429)                                       # shown when any limit is hit
 def too_many(e):
     return jsonify(error="Usage limit reached. Please wait a bit and try again later."), 429
+
 
 @app.route("/api/check", methods=["POST"])                   # the endpoint our JavaScript calls
 @limiter.limit("6 per minute")                               # per visitor: max 6 checks a minute
@@ -69,6 +112,7 @@ def check():
         CACHE.pop(next(iter(CACHE)))                         # remove the oldest saved answer
     CACHE[key] = (time.time(), result)                       # save this answer for next time
     return jsonify(result)
+
 
 if __name__ == "__main__":
     app.run(debug=True)                                      # local testing only

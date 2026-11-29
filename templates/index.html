@@ -23,11 +23,39 @@ body {
   background: radial-gradient(ellipse at 75% -10%, #1b2d55, transparent 42%), var(--bg);
   color: var(--text);
   font: 15px/1.55 system-ui, Arial;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
 }
-header { border-bottom: 1px solid #ffffff12; padding: 20px 5%; }
+header {
+  border-bottom: 1px solid #ffffff12;
+  padding: 18px 5%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
 .brand { font-size: 20px; font-weight: 800; }
 .brand b { color: var(--cyan); }
-main { max-width: 1000px; margin: auto; padding: 55px 22px; }
+.nav-news-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: #172440;
+  color: var(--text);
+  border: 1px solid #35466b;
+  border-radius: 10px;
+  padding: 8px 13px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.nav-news-btn:hover,
+.nav-news-btn[aria-expanded="true"] {
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+main { flex: 1; width: 100%; max-width: 1000px; margin: auto; padding: 55px 22px; }
 
 /* ---------- Hero ---------- */
 .hero { text-align: center; margin-bottom: 35px; }
@@ -55,6 +83,7 @@ main { max-width: 1000px; margin: auto; padding: 55px 22px; }
 
 /* ---------- Layout and cards ---------- */
 .layout { display: grid; grid-template-columns: 1.4fr .8fr; gap: 18px; }
+.hidden-view { display: none; }
 .card {
   background: linear-gradient(180deg, #141e34, #10182a);
   border: 1px solid var(--line);
@@ -118,6 +147,72 @@ button:disabled { opacity: .55; cursor: wait; }
   color: var(--muted);
   font-size: 12px;
 }
+
+/* ---------- Country news section ---------- */
+.news-view { display: none; }
+.news-view.open { display: block; }
+.news-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.news-controls { display: flex; align-items: center; gap: 8px; }
+select.country-select {
+  background: #0b1325;
+  color: var(--text);
+  border: 1px solid #2a3957;
+  border-radius: 10px;
+  padding: 9px 12px;
+  font: 13px/1.2 system-ui;
+  cursor: pointer;
+}
+.news-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+.news-item {
+  background: #0b1325;
+  border: 1px solid #263451;
+  border-radius: 12px;
+  padding: 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.news-source-tag {
+  align-self: flex-start;
+  background: #172440;
+  color: var(--cyan);
+  border: 1px solid #2f436b;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.news-item a {
+  color: var(--text);
+  text-decoration: none;
+  font-weight: 650;
+  font-size: 14px;
+  line-height: 1.42;
+  overflow-wrap: anywhere;
+}
+.news-item a:hover { color: var(--cyan); }
+.news-meta {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: auto;
+}
+.news-more-wrap {
+  margin-top: 16px;
+  text-align: center;
+}
+
 footer {
   text-align: center;
   color: var(--muted);
@@ -137,6 +232,15 @@ footer {
 
 <header>
   <div class="brand">◈ TruthLens <b>AI</b></div>
+  <button type="button" class="nav-news-btn" id="open-news-btn" aria-expanded="false" aria-controls="news-view">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/>
+      <path d="M18 14h-8"/>
+      <path d="M15 18h-5"/>
+      <path d="M10 6h8v4h-8V6Z"/>
+    </svg>
+    <span id="news-btn-label">News</span>
+  </button>
 </header>
 
 <main>
@@ -146,7 +250,7 @@ footer {
     <p>Paste a headline or claim. We search Google and fact-checking sites, then an AI weighs the evidence and shows you the sources it used. Treat the result as a guide, not a final ruling.</p>
   </section>
 
-  <section class="layout">
+  <section class="layout" id="analyzer-view">
 
     <!-- Left side: input + result -->
     <div class="card">
@@ -186,10 +290,35 @@ footer {
     </aside>
 
   </section>
+
+  <!-- Separate News view (opens when clicking News in the header) -->
+  <section class="card news-view" id="news-view">
+    <div class="news-head">
+      <div class="news-controls">
+        <label for="country-select" class="muted">Country</label>
+        <select id="country-select" class="country-select">
+          <option value="IN" {% if selected_country == "IN" %}selected{% endif %}>India (IN)</option>
+          <option value="US" {% if selected_country == "US" %}selected{% endif %}>United States (US)</option>
+          <option value="GB" {% if selected_country == "GB" %}selected{% endif %}>United Kingdom (GB)</option>
+          <option value="CA" {% if selected_country == "CA" %}selected{% endif %}>Canada (CA)</option>
+          <option value="AU" {% if selected_country == "AU" %}selected{% endif %}>Australia (AU)</option>
+          <option value="DE" {% if selected_country == "DE" %}selected{% endif %}>Germany (DE)</option>
+          <option value="JP" {% if selected_country == "JP" %}selected{% endif %}>Japan (JP)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="muted" id="news-status" role="status"></div>
+    <div class="news-grid" id="news-grid"></div>
+    <div class="news-more-wrap">
+      <button type="button" class="secondary" id="show-more-news" hidden>Show more</button>
+    </div>
+  </section>
 </main>
 
 <footer>TruthLens AI · Educational prototype · AI assessments can be wrong</footer>
 
+<script id="initial-news-data" type="application/json">{{ (headlines or [])|tojson }}</script>
 <script>
 // Grab the page elements we need
 const news = document.getElementById("news");
@@ -218,18 +347,17 @@ function showResult(data) {
   const verdict = String(data.verdict || "UNVERIFIED");
 
   const label = document.getElementById("label");
-  label.textContent = verdict;                                   // e.g. PARTIALLY TRUE
-  label.className = "badge " + verdict.toLowerCase().replace(/ /g, "-");  // e.g. badge partially-true
+  label.textContent = verdict;
+  label.className = "badge " + verdict.toLowerCase().replace(/ /g, "-");
 
   document.getElementById("confidence").textContent = "Confidence: " + (data.confidence || "LOW");
-  document.getElementById("conflict").hidden = !data.sources_conflict;   // show warning only if sources disagree
+  document.getElementById("conflict").hidden = !data.sources_conflict;
   document.getElementById("explanation").textContent = data.explanation || "";
 
-  // Build the list of source links (textContent keeps it safe from injected HTML)
   const list = document.getElementById("sources");
   list.textContent = "";
   (data.sources || []).forEach(function (s) {
-    if (!/^https?:\/\//.test(s.url)) return;                     // only allow normal web links
+    if (!/^https?:\/\//.test(s.url)) return;
     const li = document.createElement("li");
     const a = document.createElement("a");
     a.href = s.url;
@@ -253,7 +381,7 @@ analyzeBtn.addEventListener("click", async function () {
     return;
   }
 
-  analyzeBtn.disabled = true;                                    // stop double clicks
+  analyzeBtn.disabled = true;
   result.classList.remove("show");
   statusEl.textContent = "Searching Google and analysing sources…";
 
@@ -273,7 +401,7 @@ analyzeBtn.addEventListener("click", async function () {
     showResult(data);
     statusEl.textContent = "Analysis complete.";
   } catch (err) {
-    if (err instanceof TypeError) {                              // browser could not reach the server at all
+    if (err instanceof TypeError) {
       statusEl.textContent = "Could not reach the server. Make sure py app.py is running.";
     } else {
       statusEl.textContent = err.message;
@@ -282,6 +410,135 @@ analyzeBtn.addEventListener("click", async function () {
     analyzeBtn.disabled = false;
   }
 });
+
+// Separate News view switcher + 4-item pagination
+(function () {
+  const openBtn = document.getElementById("open-news-btn");
+  const newsBtnLabel = document.getElementById("news-btn-label");
+  const analyzerView = document.getElementById("analyzer-view");
+  const newsView = document.getElementById("news-view");
+  const countrySelect = document.getElementById("country-select");
+  const newsGrid = document.getElementById("news-grid");
+  const newsStatus = document.getElementById("news-status");
+  const showMoreBtn = document.getElementById("show-more-news");
+  const initialNewsEl = document.getElementById("initial-news-data");
+  if (!openBtn || !newsView || !countrySelect || !newsGrid || !newsStatus) return;
+
+  const PAGE_SIZE = 4;
+  let allArticles = [];
+  let visibleCount = 0;
+
+  function renderHeadlineCard(item) {
+    const article = document.createElement("article");
+    article.className = "news-item";
+
+    const tag = document.createElement("span");
+    tag.className = "news-source-tag";
+    tag.textContent = item.source || "News Feed";
+
+    const a = document.createElement("a");
+    a.href = /^https?:\/\//.test(item.link || "") ? item.link : "#";
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.textContent = item.title || "Untitled";
+
+    const meta = document.createElement("div");
+    meta.className = "news-meta";
+    meta.textContent = item.published || "";
+
+    article.append(tag, a, meta);
+    return article;
+  }
+
+  function updateStatus(country) {
+    if (!allArticles.length) {
+      newsStatus.textContent = "No headlines available for " + country + ".";
+      return;
+    }
+    newsStatus.textContent =
+      "Showing " + Math.min(visibleCount, allArticles.length) +
+      " of " + allArticles.length + " stories for " + country;
+  }
+
+  function renderNextBatch(country) {
+    const nextSlice = allArticles.slice(visibleCount, visibleCount + PAGE_SIZE);
+    nextSlice.forEach((item) => newsGrid.appendChild(renderHeadlineCard(item)));
+    visibleCount += nextSlice.length;
+    updateStatus(country);
+    if (showMoreBtn) {
+      showMoreBtn.hidden = visibleCount >= allArticles.length;
+    }
+  }
+
+  function setArticles(articles, country) {
+    allArticles = Array.isArray(articles) ? articles : [];
+    visibleCount = 0;
+    newsGrid.replaceChildren();
+    if (showMoreBtn) showMoreBtn.hidden = true;
+    renderNextBatch(country);
+  }
+
+  async function loadCountryNews(code) {
+    const country = (code || countrySelect.value || "IN").toUpperCase();
+    countrySelect.disabled = true;
+    allArticles = [];
+    visibleCount = 0;
+    newsGrid.replaceChildren();
+    if (showMoreBtn) showMoreBtn.hidden = true;
+    newsStatus.textContent = "Loading stories for " + country + "...";
+
+    try {
+      const resp = await fetch("/api/news?country=" + encodeURIComponent(country));
+      if (!resp.ok) throw new Error("Failed to load headlines");
+      const data = await resp.json();
+      setArticles(data.articles, country);
+
+      const nextUrl = new URL(window.location);
+      nextUrl.searchParams.set("country", country);
+      history.replaceState(null, "", nextUrl);
+    } catch (_) {
+      newsStatus.textContent = "Could not load headlines right now.";
+    } finally {
+      countrySelect.disabled = false;
+    }
+  }
+
+  function setNewsView(isOpen) {
+    newsView.classList.toggle("open", isOpen);
+    if (analyzerView) analyzerView.classList.toggle("hidden-view", isOpen);
+    openBtn.setAttribute("aria-expanded", String(isOpen));
+    if (newsBtnLabel) newsBtnLabel.textContent = isOpen ? "Analyzer" : "News";
+
+    if (isOpen && allArticles.length === 0) {
+      loadCountryNews(countrySelect.value);
+    }
+  }
+
+  if (initialNewsEl) {
+    try {
+      const parsed = JSON.parse(initialNewsEl.textContent || "[]");
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        setArticles(parsed, countrySelect.value || "IN");
+      }
+    } catch (_) {
+      // Ignore malformed JSON
+    }
+  }
+
+  openBtn.addEventListener("click", function () {
+    setNewsView(!newsView.classList.contains("open"));
+  });
+
+  countrySelect.addEventListener("change", function (e) {
+    loadCountryNews(e.target.value);
+  });
+
+  if (showMoreBtn) {
+    showMoreBtn.addEventListener("click", function () {
+      renderNextBatch(countrySelect.value || "IN");
+    });
+  }
+})();
 </script>
 </body>
 </html>
