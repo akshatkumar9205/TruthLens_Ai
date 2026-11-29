@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TruthLens AI | News Credibility</title>
+<style>
+/* ---------- Colours (change these to restyle the whole page) ---------- */
+:root {
+  --bg: #0b1020;
+  --panel: #121a2e;
+  --line: #263451;
+  --text: #eef3ff;
+  --muted: #9ba9c5;
+  --blue: #8299ff;
+  --cyan: #52d7e8;
+}
+
+/* ---------- Base ---------- */
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: radial-gradient(ellipse at 75% -10%, #1b2d55, transparent 42%), var(--bg);
+  color: var(--text);
+  font: 15px/1.55 system-ui, Arial;
+}
+header { border-bottom: 1px solid #ffffff12; padding: 20px 5%; }
+.brand { font-size: 20px; font-weight: 800; }
+.brand b { color: var(--cyan); }
+main { max-width: 1000px; margin: auto; padding: 55px 22px; }
+
+/* ---------- Hero ---------- */
+.hero { text-align: center; margin-bottom: 35px; }
+.pill {
+  color: #aebfff;
+  border: 1px solid #35466b;
+  background: #172440;
+  padding: 6px 12px;
+  border-radius: 30px;
+  font-size: 12px;
+}
+.hero h1 {
+  font-size: clamp(35px, 6vw, 58px);
+  line-height: 1.08;
+  letter-spacing: -2px;
+  margin: 20px 0;
+}
+.hero h1 span {
+  background: linear-gradient(90deg, #8ea7ff, #63e0e8);
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
+.hero p { color: var(--muted); max-width: 650px; margin: auto; }
+
+/* ---------- Layout and cards ---------- */
+.layout { display: grid; grid-template-columns: 1.4fr .8fr; gap: 18px; }
+.card {
+  background: linear-gradient(180deg, #141e34, #10182a);
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  padding: 23px;
+}
+.card h2 { font-size: 16px; margin: 0 0 5px; }
+.muted { color: var(--muted); font-size: 12px; }
+
+/* ---------- Input and buttons ---------- */
+textarea {
+  width: 100%;
+  height: 230px;
+  margin-top: 18px;
+  padding: 15px;
+  background: #0b1325;
+  border: 1px solid #2a3957;
+  border-radius: 11px;
+  color: var(--text);
+  font: 14px/1.6 system-ui;
+  resize: vertical;
+}
+button { border: 0; border-radius: 10px; padding: 12px 17px; font-weight: 750; cursor: pointer; }
+button:disabled { opacity: .55; cursor: wait; }
+.primary { background: linear-gradient(100deg, #7792ff, #55d5e4); color: #071225; }
+.secondary { background: #1a2741; color: #cbd6ef; border: 1px solid #30415f; }
+.actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+
+/* ---------- Sample claims ---------- */
+.sample {
+  padding: 13px 0;
+  border-bottom: 1px solid #ffffff12;
+  cursor: pointer;
+  font-size: 13px;
+}
+.sample:hover { color: #a9bbff; }
+
+/* ---------- Result card ---------- */
+.result { display: none; margin-top: 18px; }
+.result.show { display: block; }
+.badge {
+  display: inline-block;
+  padding: 7px 12px;
+  border-radius: 8px;
+  font-weight: 750;
+}
+.badge.real { background: #12301f; color: #7ee2a0; }
+.badge.fake { background: #3a1820; color: #ff8f9f; }
+.badge.partially-true { background: #332d20; color: #ffcf7d; }
+.badge.unverified { background: #25304a; color: #b9c6e6; }
+.warn { color: #ffcf7d; }
+.src-title { font-size: 13px; margin: 14px 0 0; color: var(--muted); }
+.sources { margin: 6px 0 0; padding-left: 18px; }
+.sources li { margin-bottom: 4px; overflow-wrap: anywhere; }
+.sources a { color: var(--blue); }
+.note {
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+  padding-top: 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+footer {
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 25px;
+  border-top: 1px solid #ffffff12;
+}
+
+/* ---------- Phones ---------- */
+@media (max-width: 760px) {
+  .layout { grid-template-columns: 1fr; }
+  main { padding-top: 35px; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">◈ TruthLens <b>AI</b></div>
+</header>
+
+<main>
+  <section class="hero">
+    <span class="pill">AI-ASSISTED NEWS CHECK</span>
+    <h1>Pause. Verify.<br><span>Know the truth.</span></h1>
+    <p>Paste a headline or claim. We search Google and fact-checking sites, then an AI weighs the evidence and shows you the sources it used. Treat the result as a guide, not a final ruling.</p>
+  </section>
+
+  <section class="layout">
+
+    <!-- Left side: input + result -->
+    <div class="card">
+      <h2>News analyzer</h2>
+      <div class="muted">Paste a headline, claim or short article (up to 2,000 characters)</div>
+
+      <textarea id="news" maxlength="2000" placeholder="Paste news content here..."></textarea>
+
+      <div class="actions">
+        <button class="primary" id="analyze">Check this claim</button>
+        <button class="secondary" id="clear">Clear</button>
+      </div>
+
+      <div class="muted" id="status" style="margin-top:12px" role="status">Ready.</div>
+
+      <div class="result card" id="result">
+        <h2>Assessment</h2>
+        <p><span class="badge" id="label"></span></p>
+        <p id="confidence"></p>
+        <p class="warn" id="conflict" hidden>⚠ Reliable sources disagree on this claim.</p>
+        <p id="explanation"></p>
+        <h3 class="src-title" id="src-title">Sources used</h3>
+        <ul class="sources" id="sources"></ul>
+        <div class="note">AI-generated assessment, not absolute truth. Open the sources and judge for yourself.</div>
+      </div>
+    </div>
+
+    <!-- Right side: sample claims -->
+    <aside class="card">
+      <h2>Try a sample</h2>
+      <p class="muted">Click one to load it</p>
+      <div class="sample" data-text="The 2024 Summer Olympics were held in Paris, France.">✓ Likely real: Paris Olympics</div>
+      <div class="sample" data-text="5G mobile towers spread the coronavirus.">⚠ Likely fake: 5G claim</div>
+      <div class="sample" data-text="Mount Everest is the tallest mountain on Earth.">? Partly true: Everest</div>
+      <div class="sample" data-text="Electric cars produce zero emissions.">? Partly true: electric cars</div>
+      <div class="note">For reliable verification, compare the claim with primary sources and independent reputable reporting.</div>
+    </aside>
+
+  </section>
+</main>
+
+<footer>TruthLens AI · Educational prototype · AI assessments can be wrong</footer>
+
+<script>
+// Grab the page elements we need
+const news = document.getElementById("news");
+const statusEl = document.getElementById("status");
+const result = document.getElementById("result");
+const analyzeBtn = document.getElementById("analyze");
+const clearBtn = document.getElementById("clear");
+
+// Clicking a sample copies its text into the box
+document.querySelectorAll(".sample").forEach(function (el) {
+  el.addEventListener("click", function () {
+    news.value = el.dataset.text;
+    news.focus();
+  });
+});
+
+// Clear button resets the page
+clearBtn.addEventListener("click", function () {
+  news.value = "";
+  result.classList.remove("show");
+  statusEl.textContent = "Ready.";
+});
+
+// Fill the result card with the server's answer
+function showResult(data) {
+  const verdict = String(data.verdict || "UNVERIFIED");
+
+  const label = document.getElementById("label");
+  label.textContent = verdict;                                   // e.g. PARTIALLY TRUE
+  label.className = "badge " + verdict.toLowerCase().replace(/ /g, "-");  // e.g. badge partially-true
+
+  document.getElementById("confidence").textContent = "Confidence: " + (data.confidence || "LOW");
+  document.getElementById("conflict").hidden = !data.sources_conflict;   // show warning only if sources disagree
+  document.getElementById("explanation").textContent = data.explanation || "";
+
+  // Build the list of source links (textContent keeps it safe from injected HTML)
+  const list = document.getElementById("sources");
+  list.textContent = "";
+  (data.sources || []).forEach(function (s) {
+    if (!/^https?:\/\//.test(s.url)) return;                     // only allow normal web links
+    const li = document.createElement("li");
+    const a = document.createElement("a");
+    a.href = s.url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.textContent = (s.kind === "fact-check" ? "✅ " : "") + (s.title || s.url);
+    li.appendChild(a);
+    list.appendChild(li);
+  });
+  document.getElementById("src-title").hidden = list.children.length === 0;
+
+  result.classList.add("show");
+  result.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+// Send the claim to our Flask backend
+analyzeBtn.addEventListener("click", async function () {
+  const claim = news.value.trim();
+  if (claim.length < 10) {
+    statusEl.textContent = "Please enter at least 10 characters.";
+    return;
+  }
+
+  analyzeBtn.disabled = true;                                    // stop double clicks
+  result.classList.remove("show");
+  statusEl.textContent = "Searching Google and analysing sources…";
+
+  try {
+    const response = await fetch("/api/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ claim: claim })
+    });
+
+    let data = {};
+    try { data = await response.json(); } catch (e) { /* reply was not JSON */ }
+
+    if (!response.ok) {
+      throw new Error(data.error || "Something went wrong. Please try again.");
+    }
+    showResult(data);
+    statusEl.textContent = "Analysis complete.";
+  } catch (err) {
+    if (err instanceof TypeError) {                              // browser could not reach the server at all
+      statusEl.textContent = "Could not reach the server. Make sure py app.py is running.";
+    } else {
+      statusEl.textContent = err.message;
+    }
+  } finally {
+    analyzeBtn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
