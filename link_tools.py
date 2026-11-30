@@ -1,15 +1,18 @@
 import ipaddress                                      # to recognise private/internal IP addresses
+import re                                             # to tidy up words from URL slugs
 import socket                                         # to look up which IP a website name points to
-from urllib.parse import urlparse, urljoin            # to split and join web addresses
+from urllib.parse import urlparse, urljoin, unquote   # unquote turns %20 etc. back into normal text
 import requests                                       # to download the page
 from bs4 import BeautifulSoup                         # to read the page's HTML
 
 MAX_BYTES = 1_000_000                                 # never download more than about 1 MB
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TruthLensBot/1.0; educational project)"}  # tell sites who we are
 
+
 def looks_like_url(text):
     t = text.strip()                                  # remove spaces around the text
     return t.lower().startswith(("http://", "https://")) and " " not in t and "\n" not in t  # one single web link
+
 
 def _is_public_host(hostname):
     try:
@@ -23,6 +26,7 @@ def _is_public_host(hostname):
             return False                              # internal addresses are blocked
     return True
 
+
 def _check_url(url):
     p = urlparse(url)                                 # split the link into parts
     if p.scheme not in ("http", "https") or not p.hostname:
@@ -31,6 +35,21 @@ def _check_url(url):
         raise ValueError("That kind of link isn't supported.")
     if not _is_public_host(p.hostname):
         raise ValueError("That link can't be opened by this tool.")
+
+
+def _title_from_slug(url):
+    """Guess a headline from hyphenated words in the URL path when page text is missing."""
+    path = unquote(urlparse(url).path)                # path after the domain
+    parts = [p for p in path.split("/") if p]         # non-empty path segments
+    candidates = [p for p in parts if p.count("-") >= 3]  # slug segments usually have several hyphens
+    if not candidates:
+        return ""
+    slug = max(candidates, key=len)                   # pick the longest slug segment
+    slug = re.sub(r"\.(html?|php|cms|ece)$", "", slug, flags=re.I)  # strip common article extensions
+    words = [w for w in slug.split("-") if w]
+    words = [w for w in words if not (w.isdigit() and len(w) >= 5)]  # drop long numeric IDs
+    return " ".join(words)
+
 
 def _download(url):
     for _ in range(4):                                # follow at most 3 redirects
@@ -56,6 +75,7 @@ def _download(url):
         resp.close()
         return raw
     raise ValueError("That link redirects too many times.")
+
 
 def get_page_text(url):
     """Return {'title': ..., 'text': ...} for a news page, or raise ValueError with a friendly message."""
@@ -90,4 +110,11 @@ def get_page_text(url):
             break
     parts = [x for x in (title, desc, " ".join(paragraphs)) if x]
     text = ". ".join(parts)[:900]                    # headline first, so the search uses it
+    if len(text) < 80:                                # JS-rendered or thin page returned almost no text
+        slug_title = _title_from_slug(url)            # try reading words from the URL path
+        if len(slug_title.split()) >= 5:              # only use if it has at least 5 words
+            return {
+                "title": slug_title + " (taken from the link)",
+                "text": slug_title,
+            }
     return {"title": title or url, "text": text}
