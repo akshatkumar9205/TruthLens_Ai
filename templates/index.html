@@ -26,6 +26,7 @@ body {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  overflow-x: hidden;
 }
 header {
   border-bottom: 1px solid #ffffff12;
@@ -55,7 +56,7 @@ header {
   border-color: var(--cyan);
   color: var(--cyan);
 }
-main { flex: 1; width: 100%; max-width: 1000px; margin: auto; padding: 55px 22px; }
+main { flex: 1; width: 100%; max-width: 1000px; margin: auto; padding: 55px 22px; min-width: 0; }
 
 /* ---------- Hero ---------- */
 .hero { text-align: center; margin-bottom: 35px; }
@@ -82,21 +83,24 @@ main { flex: 1; width: 100%; max-width: 1000px; margin: auto; padding: 55px 22px
 .hero p { color: var(--muted); max-width: 650px; margin: auto; }
 
 /* ---------- Layout and cards ---------- */
-.layout { display: grid; grid-template-columns: 1.4fr .8fr; gap: 18px; }
+.layout { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, .8fr); gap: 18px; }
 .hidden-view { display: none; }
 .card {
   background: linear-gradient(180deg, #141e34, #10182a);
   border: 1px solid var(--line);
   border-radius: 17px;
   padding: 23px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .card h2 { font-size: 16px; margin: 0 0 5px; }
-.muted { color: var(--muted); font-size: 12px; }
+.muted { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .muted a { color: var(--blue); }
 
 /* ---------- Input and buttons ---------- */
 textarea {
   width: 100%;
+  max-width: 100%;
   height: 230px;
   margin-top: 18px;
   padding: 15px;
@@ -107,12 +111,25 @@ textarea {
   font: 14px/1.6 system-ui;
   resize: vertical;
 }
-button { border: 0; border-radius: 10px; padding: 12px 17px; font-weight: 750; cursor: pointer; }
+button { border: 0; border-radius: 10px; padding: 12px 17px; font-weight: 750; cursor: pointer; flex-shrink: 0; }
 button:disabled { opacity: .55; cursor: wait; }
 .primary { background: linear-gradient(100deg, #7792ff, #55d5e4); color: #071225; }
 .secondary { background: #1a2741; color: #cbd6ef; border: 1px solid #30415f; }
 .small { padding: 8px 12px; font-size: 12px; margin-top: 12px; }
-.actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+.actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 14px; }
+.ocr-box {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #ffffff12;
+  min-width: 0;
+}
+.ocr-file {
+  color: var(--muted);
+  font-size: 13px;
+  flex: 1 1 200px;
+  min-width: 0;
+  max-width: 100%;
+}
 :focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 
 /* ---------- Sample claims ---------- */
@@ -174,7 +191,7 @@ button:disabled { opacity: .55; cursor: wait; }
 /* ---------- About / How it works ---------- */
 .about-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 26px;
   margin-top: 16px;
 }
@@ -321,6 +338,17 @@ footer {
         <button class="secondary" id="clear">Clear</button>
       </div>
 
+      <div class="ocr-box">
+        <div class="muted" style="margin-bottom:8px;">
+          Or upload an image (PNG, JPG, WEBP · max 5 MB) to extract text first — nothing is saved on the server. Avoid uploading private IDs or chats.
+        </div>
+        <div class="actions" style="margin-top:6px;">
+          <input type="file" id="image-input" class="ocr-file" accept="image/png,image/jpeg,image/webp">
+          <button type="button" class="secondary" id="ocr-btn">Extract text</button>
+        </div>
+        <div class="muted" id="ocr-preview" hidden style="margin-top:8px;"></div>
+      </div>
+
       <div class="muted" id="status" style="margin-top:12px" role="status">Ready.</div>
 
       <div class="result card" id="result">
@@ -428,6 +456,9 @@ const statusEl = document.getElementById("status");
 const result = document.getElementById("result");
 const analyzeBtn = document.getElementById("analyze");
 const clearBtn = document.getElementById("clear");
+const imageInput = document.getElementById("image-input");
+const ocrBtn = document.getElementById("ocr-btn");
+const ocrPreview = document.getElementById("ocr-preview");
 
 // Clicking a sample copies its text into the box
 document.querySelectorAll(".sample").forEach(function (el) {
@@ -440,9 +471,65 @@ document.querySelectorAll(".sample").forEach(function (el) {
 // Clear button resets the page
 clearBtn.addEventListener("click", function () {
   news.value = "";
+  if (imageInput) imageInput.value = "";
+  if (ocrPreview) {
+    ocrPreview.textContent = "";
+    ocrPreview.hidden = true;
+  }
   result.classList.remove("show");
   statusEl.textContent = "Ready.";
 });
+
+// Extract text from an uploaded image via backend OCR
+if (ocrBtn && imageInput) {
+  ocrBtn.addEventListener("click", async function () {
+    const file = imageInput.files && imageInput.files[0];
+    if (!file) {
+      statusEl.textContent = "Please choose an image file first.";
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("image", file);
+
+    ocrBtn.disabled = true;
+    analyzeBtn.disabled = true;
+    result.classList.remove("show");
+    if (ocrPreview) ocrPreview.hidden = true;
+    statusEl.textContent = "Reading text from the image…";
+
+    try {
+      const response = await fetch("/api/ocr", {
+        method: "POST",
+        body: formData
+      });
+
+      let data = {};
+      try { data = await response.json(); } catch (e) { /* reply was not JSON */ }
+
+      if (!response.ok) {
+        throw new Error(data.error || "Could not read text from the image.");
+      }
+
+      news.value = (data.text || "").slice(0, 2000);
+      if (ocrPreview) {
+        ocrPreview.textContent = 'Extracted text loaded into the box. Review it and click "Check this claim".';
+        ocrPreview.hidden = false;
+      }
+      statusEl.textContent = "Text extracted. Ready to check.";
+      news.focus();
+    } catch (err) {
+      if (err instanceof TypeError) {
+        statusEl.textContent = "Could not reach the server. Make sure py app.py is running.";
+      } else {
+        statusEl.textContent = err.message;
+      }
+    } finally {
+      ocrBtn.disabled = false;
+      analyzeBtn.disabled = false;
+    }
+  });
+}
 
 // Fill the result card with the server's answer
 function showResult(data) {

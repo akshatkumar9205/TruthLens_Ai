@@ -1,9 +1,12 @@
+import os                                                    # to read environment variables like API keys
 import time                                                  # for cache expiry times
 import re                                                    # to tidy up claim text for the cache
 from flask import Flask, render_template, request, jsonify   # Flask tools
 from werkzeug.middleware.proxy_fix import ProxyFix           # reads the real visitor IP behind Render's proxy
 from flask_limiter import Limiter                            # limits requests
 from flask_limiter.util import get_remote_address            # identifies a visitor by IP
+from google import genai                                     # Gemini SDK client
+from google.genai import types                               # for sending image bytes safely
 from search_tools import google_search, fact_check_search    # our search functions
 from verdict import get_verdict                              # our AI function
 from news_feed import get_country_news, COUNTRY_EDITIONS     # country RSS headlines (no Serper/query)
@@ -16,6 +19,14 @@ limiter = Limiter(get_remote_address, app=app)               # rate limiter (lim
 CACHE = {}                                                   # saved answers: {claim: (time saved, result)}
 CACHE_SECONDS = 24 * 60 * 60                                 # keep an answer for 24 hours
 MAX_CACHE = 500                                              # never store more than 500 answers
+
+ALLOWED_IMAGE_TYPES = {
+    "image/png": "image/png",
+    "image/jpeg": "image/jpeg",
+    "image/jpg": "image/jpeg",
+    "image/webp": "image/webp",
+}
+MAX_IMAGE_BYTES = 5 * 1024 * 1024                            # max 5 MB in memory only; never saved to disk
 
 COUNTRY_HEADERS = (
     "CF-IPCountry",
@@ -43,6 +54,35 @@ def cache_key(claim):
     return re.sub(r"\s+", " ", claim.lower()).strip()        # lowercase + collapse spaces so tiny differences match
 
 
+def _extract_image_text(image_bytes: bytes, mime_type: str) -> str:
+    api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+    if not api_key:
+        raise RuntimeError("Missing Gemini API key.")
+
+    model_name = (
+        os.getenv("GEMINI_OCR_MODEL")
+        or os.getenv("GEMINI_MODEL")
+        or "gemini-3.1-flash-lite"
+    ).strip()
+
+    client = genai.Client(api_key=api_key)
+    prompt = (
+        "Extract the main news headline, claim, or article text visible in this image. "
+        "Skip site navigation menus, breadcrumbs, category bars, dates, and reporter bylines "
+        "unless they are part of the claim itself. "
+        "Do not verify, explain, or add outside facts. "
+        "If there is no readable text, return nothing."
+    )
+    response = client.models.generate_content(
+        model=model_name,
+        contents=[
+            types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
+            prompt,
+        ],
+    )
+    return (response.text or "").strip()
+
+
 @app.route("/")                                              # home page
 def home():
     country = detect_country()
@@ -63,6 +103,36 @@ def api_news():
         "count": len(articles),
         "articles": articles,
     })
+
+
+@app.route("/api/ocr", methods=["POST"])                     # extract text from an uploaded image (memory only)
+@limiter.limit("10 per minute")                              # per visitor: max 10 OCR requests a minute
+@limiter.limit("40 per day")                                 # per visitor: max 40 OCR requests a day
+def api_ocr():
+    file = request.files.get("image")
+    if not file or not file.filename:
+        return jsonify(error="Please choose an image file first."), 400
+
+    mime_type = (file.mimetype or "").lower()
+    if mime_type not in ALLOWED_IMAGE_TYPES:
+        return jsonify(error="Only PNG, JPG, JPEG, or WEBP images are allowed."), 400
+
+    image_bytes = file.read(MAX_IMAGE_BYTES + 1)
+    if not image_bytes:
+        return jsonify(error="The uploaded image is empty."), 400
+    if len(image_bytes) > MAX_IMAGE_BYTES:
+        return jsonify(error="Image size must be 5 MB or less."), 400
+
+    try:
+        extracted = _extract_image_text(image_bytes, ALLOWED_IMAGE_TYPES[mime_type])
+    except Exception as e:
+        print("OCR failed:", e)
+        return jsonify(error="Could not read text from the image right now."), 503
+
+    if len(extracted) < 5:
+        return jsonify(error="No clear text found in this image. Try another image or paste the claim."), 400
+
+    return jsonify({"text": extracted[:2000]})
 
 
 @app.errorhandler(429)                                       # shown when any limit is hit

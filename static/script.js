@@ -3,6 +3,10 @@ const input = document.getElementById("claim-input");
 const button = document.getElementById("send-btn");
 const chat = document.getElementById("chat");
 
+const imageInput = document.getElementById("image-input");
+const ocrBtn = document.getElementById("ocr-btn");
+const ocrStatus = document.getElementById("ocr-status");
+
 const analyzerView = document.getElementById("analyzer-view");
 const openNewsBtn = document.getElementById("open-news-btn");
 const newsBtnLabel = document.getElementById("news-btn-label");
@@ -33,14 +37,14 @@ function addBubble(who) {
 function renderResult(bubble, data) {
   bubble.textContent = "";
   const badge = document.createElement("span");
-  badge.className = "badge " + data.verdict.toLowerCase().replace(/ /g, "-");
-  badge.textContent = data.verdict;
+  badge.className = "badge " + String(data.verdict || "UNVERIFIED").toLowerCase().replace(/ /g, "-");
+  badge.textContent = data.verdict || "UNVERIFIED";
 
   const conf = document.createElement("p");
-  conf.textContent = "Confidence: " + data.confidence;
+  conf.textContent = "Confidence: " + (data.confidence || "LOW");
 
   const expl = document.createElement("p");
-  expl.textContent = data.explanation;
+  expl.textContent = data.explanation || "";
 
   bubble.append(badge, conf);
   if (data.sources_conflict) {
@@ -50,9 +54,10 @@ function renderResult(bubble, data) {
   }
   bubble.append(expl);
 
-  if (data.sources.length) {
+  if (Array.isArray(data.sources) && data.sources.length) {
     const list = document.createElement("ul");
     data.sources.forEach((s) => {
+      if (!s || !/^https?:\/\//.test(s.url || "")) return;
       const li = document.createElement("li");
       const a = document.createElement("a");
       a.href = s.url;
@@ -62,8 +67,52 @@ function renderResult(bubble, data) {
       li.appendChild(a);
       list.appendChild(li);
     });
-    bubble.append(list);
+    if (list.children.length) bubble.append(list);
   }
+}
+
+if (ocrBtn && imageInput && input) {
+  ocrBtn.addEventListener("click", async () => {
+    const file = imageInput.files && imageInput.files[0];
+    if (!file) {
+      if (ocrStatus) ocrStatus.textContent = "Please choose an image file first.";
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("image", file);
+
+    ocrBtn.disabled = true;
+    if (button) button.disabled = true;
+    if (ocrStatus) ocrStatus.textContent = "Extracting text from image…";
+
+    try {
+      const response = await fetch("/api/ocr", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        if (ocrStatus) {
+          ocrStatus.textContent = "⚠️ " + (data.error || "Could not read text from the image.");
+        }
+        return;
+      }
+
+      input.value = (data.text || "").slice(0, 2000);
+      if (ocrStatus) {
+        ocrStatus.textContent = "Text loaded into the input box. Check it and submit.";
+      }
+      input.focus();
+    } catch (err) {
+      if (ocrStatus) {
+        ocrStatus.textContent = "⚠️ Could not reach the server. Please try again.";
+      }
+    } finally {
+      ocrBtn.disabled = false;
+      if (button) button.disabled = false;
+    }
+  });
 }
 
 if (form && input && button && chat) {
@@ -73,6 +122,8 @@ if (form && input && button && chat) {
     if (!claim) return;
     addBubble("user").textContent = claim;
     input.value = "";
+    if (imageInput) imageInput.value = "";
+    if (ocrStatus) ocrStatus.textContent = "";
     button.disabled = true;
     const botBubble = addBubble("bot");
     botBubble.textContent = "Searching Google and analysing sources… ⏳";
