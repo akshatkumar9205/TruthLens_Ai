@@ -1,4 +1,15 @@
+# Secrets
 .env
-venv/
+.env.*
+
+# User accounts and private data
+users.json
+
+# Python
 __pycache__/
 *.pyc
+venv/
+.venv/
+
+# Editor
+.vscode/

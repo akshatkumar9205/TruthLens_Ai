@@ -11,10 +11,26 @@ from search_tools import google_search, fact_check_search    # our search functi
 from verdict import get_verdict                              # our AI function
 from news_feed import get_country_news, COUNTRY_EDITIONS     # country RSS headlines (no Serper/query)
 from link_tools import looks_like_url, get_page_text         # link support
+from auth_routes import auth_bp, login_required              # login / signup / forgot password / captcha
 
 app = Flask(__name__)                                        # create the web app
-app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)               # trust one proxy layer for visitor IPs
+
+secret = os.getenv("SECRET_KEY")                             # the real key comes from .env / Render settings
+if not secret:                                               # no key set
+    print("WARNING: SECRET_KEY is not set. Using a temporary key (logins reset on restart).")
+    secret = os.urandom(32).hex()                            # random, so nobody can guess it
+app.secret_key = secret
+
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)   # trust Render's proxy for IP, https and host
 limiter = Limiter(get_remote_address, app=app)               # rate limiter (limits are set per route below)
+app.register_blueprint(auth_bp)                              # register /auth, /forgot-password, /logout, /api/auth
+
+app.config.update(
+    MAX_CONTENT_LENGTH=6 * 1024 * 1024,                      # reject uploads over 6 MB early
+    SESSION_COOKIE_HTTPONLY=True,                            # JavaScript can't read the login cookie
+    SESSION_COOKIE_SAMESITE="Lax",                           # blocks most cross-site cookie abuse
+    SESSION_COOKIE_SECURE=os.getenv("COOKIE_SECURE") == "1", # https-only cookie when COOKIE_SECURE=1 (set on Render only)
+)
 
 CACHE = {}                                                   # saved answers: {claim: (time saved, result)}
 CACHE_SECONDS = 24 * 60 * 60                                 # keep an answer for 24 hours
@@ -83,7 +99,7 @@ def _extract_image_text(image_bytes: bytes, mime_type: str) -> str:
     return (response.text or "").strip()
 
 
-@app.route("/")                                              # home page
+@app.route("/")                                              # home page (open without login)
 def home():
     country = detect_country()
     headlines = get_country_news(country)
@@ -106,8 +122,10 @@ def api_news():
 
 
 @app.route("/api/ocr", methods=["POST"])                     # extract text from an uploaded image (memory only)
+@login_required
 @limiter.limit("10 per minute")                              # per visitor: max 10 OCR requests a minute
 @limiter.limit("40 per day")                                 # per visitor: max 40 OCR requests a day
+@limiter.limit("100 per day", key_func=lambda: "global")     # whole site: max 100 image reads a day (protects Gemini quota)
 def api_ocr():
     file = request.files.get("image")
     if not file or not file.filename:
@@ -135,12 +153,18 @@ def api_ocr():
     return jsonify({"text": extracted[:2000]})
 
 
+@app.errorhandler(413)                                       # shown when an upload is too big
+def too_large(e):
+    return jsonify(error="That file is too large. Please use an image under 5 MB."), 413
+
+
 @app.errorhandler(429)                                       # shown when any limit is hit
 def too_many(e):
     return jsonify(error="Usage limit reached. Please wait a bit and try again later."), 429
 
 
 @app.route("/api/check", methods=["POST"])                   # the endpoint our JavaScript calls
+@login_required
 @limiter.limit("6 per minute")                               # per visitor: max 6 checks a minute
 @limiter.limit("30 per day")                                 # per visitor: max 30 checks a day
 @limiter.limit("100 per day", key_func=lambda: "global")     # whole site: max 100 checks a day (protects Serper credits)

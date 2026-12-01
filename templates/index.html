@@ -18,6 +18,7 @@
 
 /* ---------- Base ---------- */
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body {
   margin: 0;
   background: radial-gradient(ellipse at 75% -10%, #1b2d55, transparent 42%), var(--bg);
@@ -28,6 +29,18 @@ body {
   flex-direction: column;
   overflow-x: hidden;
 }
+#app-shell {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  transition: filter 0.2s ease;
+}
+#app-shell.page-blur {
+  filter: blur(6px);
+  pointer-events: none;
+  user-select: none;
+}
 header {
   border-bottom: 1px solid #ffffff12;
   padding: 18px 5%;
@@ -35,9 +48,24 @@ header {
   align-items: center;
   justify-content: space-between;
   gap: 14px;
+  flex-wrap: wrap;
 }
 .brand { font-size: 20px; font-weight: 800; }
 .brand b { color: var(--cyan); }
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.user-email {
+  font-size: 12px;
+  color: var(--muted);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .nav-news-btn {
   display: inline-flex;
   align-items: center;
@@ -50,6 +78,7 @@ header {
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
+  text-decoration: none;
 }
 .nav-news-btn:hover,
 .nav-news-btn[aria-expanded="true"] {
@@ -294,6 +323,138 @@ footer {
   border-top: 1px solid #ffffff12;
 }
 
+/* ---------- Auth blur backdrop & centered modal ---------- */
+.auth-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 10, 22, 0.65);
+  backdrop-filter: blur(5px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  z-index: 999;
+}
+.auth-backdrop.open {
+  display: flex;
+}
+.auth-modal {
+  width: 100%;
+  max-width: 390px;
+  background: linear-gradient(180deg, #16223b, #10182b);
+  border: 1px solid #354970;
+  border-radius: 16px;
+  padding: 22px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+}
+.auth-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.auth-modal-head h3 {
+  margin: 0;
+  font-size: 18px;
+}
+.auth-close-btn {
+  background: #1a2741;
+  color: var(--text);
+  border: 1px solid #30415f;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.auth-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.auth-tab {
+  flex: 1;
+  padding: 8px;
+  border-radius: 8px;
+  background: #0b1325;
+  color: var(--muted);
+  border: 1px solid #263451;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.auth-tab.active {
+  background: #2563eb;
+  color: #fff;
+  border-color: transparent;
+}
+.auth-field {
+  margin-top: 10px;
+}
+.auth-field label {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.auth-field input {
+  width: 100%;
+  padding: 10px;
+  border-radius: 9px;
+  border: 1px solid #2a3957;
+  background: #0b1325;
+  color: var(--text);
+  font: 14px system-ui;
+}
+.auth-captcha-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: #0b1325;
+  border: 1px dashed #3b4f78;
+  border-radius: 9px;
+  padding: 8px 12px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+.auth-refresh-btn {
+  padding: 5px 9px;
+  font-size: 12px;
+  border-radius: 7px;
+  background: #1a2741;
+  color: var(--text);
+  border: 1px solid #30415f;
+}
+.auth-submit-btn {
+  width: 100%;
+  margin-top: 14px;
+}
+.auth-msg {
+  margin-top: 10px;
+  font-size: 12px;
+  color: #ff9aa8;
+  overflow-wrap: anywhere;
+}
+.auth-msg.ok {
+  color: #7ee2a0;
+}
+.auth-footer-links {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 12px;
+  font-size: 12px;
+}
+.auth-link-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--blue);
+  font-weight: 600;
+  cursor: pointer;
+}
+
 /* ---------- Phones ---------- */
 @media (max-width: 760px) {
   .layout { grid-template-columns: 1fr; }
@@ -302,151 +463,202 @@ footer {
 }
 </style>
 </head>
-<body>
+<body data-authenticated="{{ '1' if session.get("user_email") else '0' }}" data-user-email="{{ session.get("user_email") or '' }}">
 
-<header>
-  <div class="brand">◈ TruthLens <b>AI</b></div>
-  <button type="button" class="nav-news-btn" id="open-news-btn" aria-expanded="false" aria-controls="news-view">
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/>
-      <path d="M18 14h-8"/>
-      <path d="M15 18h-5"/>
-      <path d="M10 6h8v4h-8V6Z"/>
-    </svg>
-    <span id="news-btn-label">News</span>
-  </button>
-</header>
-
-<main>
-  <section class="hero">
-    <span class="pill">AI-ASSISTED NEWS CHECK</span>
-    <h1>Pause. Verify.<br><span>Know the truth.</span></h1>
-    <p>Paste a headline or claim. We search Google and fact-checking sites, then an AI weighs the evidence and shows you the sources it used. Treat the result as a guide, not a final ruling.</p>
-  </section>
-
-  <section class="layout" id="analyzer-view">
-
-    <!-- Left side: input + result -->
-    <div class="card">
-      <h2>News analyzer</h2>
-      <div class="muted">Paste a headline, claim, short article or a news link (up to 2,000 characters)</div>
-
-      <textarea id="news" maxlength="2000" placeholder="Paste a headline, claim or news link here..."></textarea>
-
-      <div class="actions">
-        <button class="primary" id="analyze">Check this claim</button>
-        <button class="secondary" id="clear">Clear</button>
-      </div>
-
-      <div class="ocr-box">
-        <div class="muted" style="margin-bottom:8px;">
-          Or upload an image (PNG, JPG, WEBP · max 5 MB) to extract text first — nothing is saved on the server. Avoid uploading private IDs or chats.
-        </div>
-        <div class="actions" style="margin-top:6px;">
-          <input type="file" id="image-input" class="ocr-file" accept="image/png,image/jpeg,image/webp">
-          <button type="button" class="secondary" id="ocr-btn">Extract text</button>
-        </div>
-        <div class="muted" id="ocr-preview" hidden style="margin-top:8px;"></div>
-      </div>
-
-      <div class="muted" id="status" style="margin-top:12px" role="status">Ready.</div>
-
-      <div class="result card" id="result">
-        <h2>Assessment</h2>
-        <p><span class="badge" id="label"></span></p>
-        <p id="confidence"></p>
-        <p class="warn" id="conflict" hidden>⚠ Reliable sources disagree on this claim.</p>
-        <p class="muted" id="checked-page" hidden></p>
-        <p id="explanation"></p>
-        <h3 class="src-title" id="src-title">Sources used</h3>
-        <ul class="sources" id="sources"></ul>
-        <div class="note">AI-generated assessment, not absolute truth. Open the sources and judge for yourself.</div>
-      </div>
+<div id="app-shell">
+  <header>
+    <div class="brand">◈ TruthLens <b>AI</b></div>
+    <div class="header-actions">
+      <span class="user-email" id="header-user-email" {% if not session.get("user_email") %}hidden{% endif %}>{{ session.get("user_email") or '' }}</span>
+      <button type="button" class="nav-news-btn" id="open-news-btn" aria-expanded="false" aria-controls="news-view">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/>
+          <path d="M18 14h-8"/>
+          <path d="M15 18h-5"/>
+          <path d="M10 6h8v4h-8V6Z"/>
+        </svg>
+        <span id="news-btn-label">News</span>
+      </button>
+      <button type="button" class="nav-news-btn" id="header-login-btn" {% if session.get("user_email") %}hidden{% endif %}>Login</button>
+      <a href="{{ url_for('auth.logout') }}" class="nav-news-btn" id="logout-link" {% if not session.get("user_email") %}hidden{% endif %}>Logout</a>
     </div>
+  </header>
 
-    <!-- Right side: sample claims + history -->
-    <aside class="card">
-      <h2>Try a sample</h2>
-      <p class="muted">Click one to load it</p>
-      <div class="sample" data-text="The 2024 Summer Olympics were held in Paris, France.">✓ Likely real: Paris Olympics</div>
-      <div class="sample" data-text="5G mobile towers spread the coronavirus.">⚠ Likely fake: 5G claim</div>
-      <div class="sample" data-text="Mount Everest is the tallest mountain on Earth.">? Partly true: Everest</div>
-      <div class="sample" data-text="Electric cars produce zero emissions.">? Partly true: electric cars</div>
+  <main>
+    <section class="hero">
+      <span class="pill">AI-ASSISTED NEWS CHECK</span>
+      <h1>Pause. Verify.<br><span>Know the truth.</span></h1>
+      <p>Paste a headline or claim. We search Google and fact-checking sites, then an AI weighs the evidence and shows you the sources it used. Treat the result as a guide, not a final ruling.</p>
+    </section>
 
-      <h2 class="side-title">Recent checks</h2>
-      <p class="muted" id="history-empty">Your last 10 checks will appear here. They are saved only in this browser.</p>
-      <div id="history-list"></div>
-      <button type="button" class="secondary small" id="clear-history" hidden>Clear history</button>
+    <section class="layout" id="analyzer-view">
 
-      <div class="note">For reliable verification, compare the claim with primary sources and independent reputable reporting.</div>
-    </aside>
+      <!-- Left side: input + result -->
+      <div class="card">
+        <h2>News analyzer</h2>
+        <div class="muted">Paste a headline, claim, short article or a news link (up to 2,000 characters)</div>
 
-  </section>
+        <textarea id="news" maxlength="2000" placeholder="Paste a headline, claim or news link here..."></textarea>
 
-  <!-- About / How it works -->
-  <section class="card" id="about-view" style="margin-top:18px">
-    <h2>How it works</h2>
-    <div class="muted">What happens when you press “Check this claim”</div>
+        <div class="actions">
+          <button class="primary" id="analyze">Check this claim</button>
+          <button class="secondary" id="clear">Clear</button>
+        </div>
 
-    <div class="about-grid">
-      <div>
-        <h3>The steps</h3>
-        <div class="step"><div class="step-num">1</div><div class="step-body"><b>You paste a claim</b><span>A headline, a short article, or a link to a news page.</span></div></div>
-        <div class="step"><div class="step-num">2</div><div class="step-body"><b>We look for evidence</b><span>We search Google for reliable reporting and fact-checks about the claim.</span></div></div>
-        <div class="step"><div class="step-num">3</div><div class="step-body"><b>An AI weighs the evidence</b><span>It reads only the sources we found, prefers fact-checkers and established outlets, and cannot invent links.</span></div></div>
-        <div class="step"><div class="step-num">4</div><div class="step-body"><b>You see the result</b><span>A verdict, a confidence level, a short explanation and the sources used.</span></div></div>
+        <div class="ocr-box">
+          <div class="muted" style="margin-bottom:8px;">
+            Or upload an image (PNG, JPG, WEBP · max 5 MB) to extract text first — nothing is saved on the server. Avoid uploading private IDs or chats.
+          </div>
+          <div class="actions" style="margin-top:6px;">
+            <input type="file" id="image-input" class="ocr-file" accept="image/png,image/jpeg,image/webp">
+            <button type="button" class="secondary" id="ocr-btn">Extract text</button>
+          </div>
+          <div class="muted" id="ocr-preview" hidden style="margin-top:8px;"></div>
+        </div>
 
-        <h3 style="margin-top:22px">What the verdicts mean</h3>
-        <div class="verdict-list">
-          <p><span class="badge real mini">REAL</span> Clearly supported by reliable sources.</p>
-          <p><span class="badge fake mini">FAKE</span> Clearly contradicted by reliable sources or fact-checkers.</p>
-          <p><span class="badge partially-true mini">PARTIALLY TRUE</span> Some parts are true, others are false or lack context.</p>
-          <p><span class="badge unverified mini">UNVERIFIED</span> Too little evidence, sources disagree, or it is not a checkable claim.</p>
+        <div class="muted" id="status" style="margin-top:12px" role="status">Ready.</div>
+
+        <div class="result card" id="result">
+          <h2>Assessment</h2>
+          <p><span class="badge" id="label"></span></p>
+          <p id="confidence"></p>
+          <p class="warn" id="conflict" hidden>⚠ Reliable sources disagree on this claim.</p>
+          <p class="muted" id="checked-page" hidden></p>
+          <p id="explanation"></p>
+          <h3 class="src-title" id="src-title">Sources used</h3>
+          <ul class="sources" id="sources"></ul>
+          <div class="note">AI-generated assessment, not absolute truth. Open the sources and judge for yourself.</div>
         </div>
       </div>
 
-      <div>
-        <h3>Good to know</h3>
-        <ul class="about-list">
-          <li>This is an assessment, not absolute truth. The AI can misread sources, and search results can be wrong or biased.</li>
-          <li>Very new stories often have few sources, so “Unverified” is an honest answer for them.</li>
-          <li>Satire, opinions, jokes and non-English claims are hard for this tool.</li>
-          <li>Many news sites block automated readers. If a link fails, copy the headline and paste it instead.</li>
-          <li>A link check uses the page’s headline and opening text, not the whole article.</li>
-          <li>Please do not paste private or personal information.</li>
-          <li>Your recent checks are stored only in your own browser, and you can clear them any time.</li>
-          <li>The site uses free services with daily limits, so it may sometimes ask you to wait.</li>
-        </ul>
+      <!-- Right side: sample claims + history -->
+      <aside class="card">
+        <h2>Try a sample</h2>
+        <p class="muted">Click one to load it</p>
+        <div class="sample" data-text="The 2024 Summer Olympics were held in Paris, France.">✓ Likely real: Paris Olympics</div>
+        <div class="sample" data-text="5G mobile towers spread the coronavirus.">⚠ Likely fake: 5G claim</div>
+        <div class="sample" data-text="Mount Everest is the tallest mountain on Earth.">? Partly true: Everest</div>
+        <div class="sample" data-text="Electric cars produce zero emissions.">? Partly true: electric cars</div>
+
+        <h2 class="side-title">Recent checks</h2>
+        <p class="muted" id="history-empty">Your last 10 checks will appear here. They are saved only in this browser.</p>
+        <div id="history-list"></div>
+        <button type="button" class="secondary small" id="clear-history" hidden>Clear history</button>
+
+        <div class="note">For reliable verification, compare the claim with primary sources and independent reputable reporting.</div>
+      </aside>
+
+    </section>
+
+    <!-- About / How it works -->
+    <section class="card" id="about-view" style="margin-top:18px">
+      <h2>How it works</h2>
+      <div class="muted">What happens when you press “Check this claim”</div>
+
+      <div class="about-grid">
+        <div>
+          <h3>The steps</h3>
+          <div class="step"><div class="step-num">1</div><div class="step-body"><b>You paste a claim</b><span>A headline, a short article, or a link to a news page.</span></div></div>
+          <div class="step"><div class="step-num">2</div><div class="step-body"><b>We look for evidence</b><span>We search Google for reliable reporting and fact-checks about the claim.</span></div></div>
+          <div class="step"><div class="step-num">3</div><div class="step-body"><b>An AI weighs the evidence</b><span>It reads only the sources we found, prefers fact-checkers and established outlets, and cannot invent links.</span></div></div>
+          <div class="step"><div class="step-num">4</div><div class="step-body"><b>You see the result</b><span>A verdict, a confidence level, a short explanation and the sources used.</span></div></div>
+
+          <h3 style="margin-top:22px">What the verdicts mean</h3>
+          <div class="verdict-list">
+            <p><span class="badge real mini">REAL</span> Clearly supported by reliable sources.</p>
+            <p><span class="badge fake mini">FAKE</span> Clearly contradicted by reliable sources or fact-checkers.</p>
+            <p><span class="badge partially-true mini">PARTIALLY TRUE</span> Some parts are true, others are false or lack context.</p>
+            <p><span class="badge unverified mini">UNVERIFIED</span> Too little evidence, sources disagree, or it is not a checkable claim.</p>
+          </div>
+        </div>
+
+        <div>
+          <h3>Good to know</h3>
+          <ul class="about-list">
+            <li>This is an assessment, not absolute truth. The AI can misread sources, and search results can be wrong or biased.</li>
+            <li>Very new stories often have few sources, so “Unverified” is an honest answer for them.</li>
+            <li>Satire, opinions, jokes and non-English claims are hard for this tool.</li>
+            <li>Many news sites block automated readers. If a link fails, copy the headline and paste it instead.</li>
+            <li>A link check uses the page’s headline and opening text, not the whole article.</li>
+            <li>Please do not paste private or personal information.</li>
+            <li>Your recent checks are stored only in your own browser, and you can clear them any time.</li>
+            <li>The site uses free services with daily limits, so it may sometimes ask you to wait.</li>
+          </ul>
+        </div>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <!-- Separate News view (opens when clicking News in the header) -->
-  <section class="card news-view" id="news-view">
-    <div class="news-head">
-      <div class="news-controls">
-        <label for="country-select" class="muted">Country</label>
-        <select id="country-select" class="country-select">
-          <option value="IN" {% if selected_country == "IN" %}selected{% endif %}>India (IN)</option>
-          <option value="US" {% if selected_country == "US" %}selected{% endif %}>United States (US)</option>
-          <option value="GB" {% if selected_country == "GB" %}selected{% endif %}>United Kingdom (GB)</option>
-          <option value="CA" {% if selected_country == "CA" %}selected{% endif %}>Canada (CA)</option>
-          <option value="AU" {% if selected_country == "AU" %}selected{% endif %}>Australia (AU)</option>
-          <option value="DE" {% if selected_country == "DE" %}selected{% endif %}>Germany (DE)</option>
-          <option value="JP" {% if selected_country == "JP" %}selected{% endif %}>Japan (JP)</option>
-        </select>
+    <!-- Separate News view (opens when clicking News in the header) -->
+    <section class="card news-view" id="news-view">
+      <div class="news-head">
+        <div class="news-controls">
+          <label for="country-select" class="muted">Country</label>
+          <select id="country-select" class="country-select">
+            <option value="IN" {% if selected_country == "IN" %}selected{% endif %}>India (IN)</option>
+            <option value="US" {% if selected_country == "US" %}selected{% endif %}>United States (US)</option>
+            <option value="GB" {% if selected_country == "GB" %}selected{% endif %}>United Kingdom (GB)</option>
+            <option value="CA" {% if selected_country == "CA" %}selected{% endif %}>Canada (CA)</option>
+            <option value="AU" {% if selected_country == "AU" %}selected{% endif %}>Australia (AU)</option>
+            <option value="DE" {% if selected_country == "DE" %}selected{% endif %}>Germany (DE)</option>
+            <option value="JP" {% if selected_country == "JP" %}selected{% endif %}>Japan (JP)</option>
+          </select>
+        </div>
       </div>
+
+      <div class="muted" id="news-status" role="status"></div>
+      <div class="news-grid" id="news-grid"></div>
+      <div class="news-more-wrap">
+        <button type="button" class="secondary" id="show-more-news" hidden>Show more</button>
+      </div>
+    </section>
+  </main>
+
+  <footer>TruthLens AI · Educational prototype · AI assessments can be wrong</footer>
+</div>
+
+<!-- Blur overlay + compact popup modal for Login / Sign Up / Forgot Password -->
+<div class="auth-backdrop" id="auth-backdrop" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+  <div class="auth-modal">
+    <div class="auth-modal-head">
+      <h3 id="auth-modal-title">Sign in to check claim</h3>
+      <button type="button" class="auth-close-btn" id="auth-close-btn" aria-label="Close">✕</button>
     </div>
 
-    <div class="muted" id="news-status" role="status"></div>
-    <div class="news-grid" id="news-grid"></div>
-    <div class="news-more-wrap">
-      <button type="button" class="secondary" id="show-more-news" hidden>Show more</button>
+    <div class="auth-tabs" id="auth-tabs">
+      <button type="button" class="auth-tab active" data-mode="login">Login</button>
+      <button type="button" class="auth-tab" data-mode="signup">Sign Up</button>
     </div>
-  </section>
-</main>
 
-<footer>TruthLens AI · Educational prototype · AI assessments can be wrong</footer>
+    <form id="auth-modal-form">
+      <div class="auth-field">
+        <label for="auth-email">Email</label>
+        <input id="auth-email" type="email" required placeholder="you@example.com" />
+      </div>
+
+      <div class="auth-field" id="auth-password-wrap">
+        <label for="auth-password">Password</label>
+        <input id="auth-password" type="password" minlength="6" placeholder="Minimum 6 characters" />
+      </div>
+
+      <div class="auth-field" id="auth-captcha-wrap">
+        <label for="auth-captcha">Captcha</label>
+        <div class="auth-captcha-row">
+          <span id="auth-captcha-q">Loading...</span>
+          <button type="button" class="auth-refresh-btn" id="auth-refresh-captcha">Refresh</button>
+        </div>
+        <input id="auth-captcha" type="text" autocomplete="off" placeholder="Enter answer" />
+      </div>
+
+      <button type="submit" class="primary auth-submit-btn" id="auth-submit-btn">Login</button>
+      <div class="auth-msg" id="auth-msg"></div>
+    </form>
+
+    <div class="auth-footer-links">
+      <button type="button" class="auth-link-btn" id="auth-forgot-toggle">Forgot password?</button>
+      <button type="button" class="auth-link-btn" id="auth-back-login" hidden>Back to Login</button>
+    </div>
+  </div>
+</div>
 
 <script id="initial-news-data" type="application/json">{{ (headlines or [])|tojson }}</script>
 <script>
@@ -506,6 +718,14 @@ if (ocrBtn && imageInput) {
 
       let data = {};
       try { data = await response.json(); } catch (e) { /* reply was not JSON */ }
+
+      if (response.status === 401 || data.auth_required) {
+        isAuthenticated = false;
+        syncHeaderAuthState(null);
+        statusEl.textContent = "Please log in to extract text from an image.";
+        openAuthModal("login");
+        return;
+      }
 
       if (!response.ok) {
         throw new Error(data.error || "Could not read text from the image.");
@@ -630,6 +850,13 @@ function renderHistory() {
     btn.append(badge, text);
     btn.addEventListener("click", function () {
       news.value = h.claim;
+      if (!isAuthenticated) {
+        result.classList.remove("show");
+        pendingClaimToCheck = h.claim;
+        statusEl.textContent = "Please log in to view or check this claim.";
+        openAuthModal("login");
+        return;
+      }
       showResult(h.data);
       statusEl.textContent = 'Showing a saved result. Click "Check this claim" to check again.';
     });
@@ -651,14 +878,170 @@ clearHistoryBtn.addEventListener("click", function () {
 
 renderHistory();   // show saved history when the page opens
 
-// Send the claim to our Flask backend
-analyzeBtn.addEventListener("click", async function () {
-  const claim = news.value.trim();
-  if (claim.length < 10) {
-    statusEl.textContent = "Please enter at least 10 characters.";
-    return;
-  }
+// ---------- Auth blur backdrop + popup modal ----------
+let isAuthenticated = document.body.dataset.authenticated === "1";
+let pendingClaimToCheck = null;
+let authMode = "login"; // "login" | "signup" | "forgot"
 
+const appShell = document.getElementById("app-shell");
+const authBackdrop = document.getElementById("auth-backdrop");
+const authCloseBtn = document.getElementById("auth-close-btn");
+const authForm = document.getElementById("auth-modal-form");
+const authEmail = document.getElementById("auth-email");
+const authPassword = document.getElementById("auth-password");
+const authPasswordWrap = document.getElementById("auth-password-wrap");
+const authCaptcha = document.getElementById("auth-captcha");
+const authCaptchaWrap = document.getElementById("auth-captcha-wrap");
+const authCaptchaQ = document.getElementById("auth-captcha-q");
+const authRefreshBtn = document.getElementById("auth-refresh-captcha");
+const authSubmitBtn = document.getElementById("auth-submit-btn");
+const authMsg = document.getElementById("auth-msg");
+const authTabs = document.getElementById("auth-tabs");
+const authForgotToggle = document.getElementById("auth-forgot-toggle");
+const authBackLogin = document.getElementById("auth-back-login");
+const authModalTitle = document.getElementById("auth-modal-title");
+const headerEmailEl = document.getElementById("header-user-email");
+const headerLoginBtn = document.getElementById("header-login-btn");
+const logoutLinkEl = document.getElementById("logout-link");
+
+function syncHeaderAuthState(email) {
+  const loggedIn = Boolean(email);
+  document.body.dataset.authenticated = loggedIn ? "1" : "0";
+  if (headerEmailEl) {
+    headerEmailEl.textContent = loggedIn ? email : "";
+    headerEmailEl.hidden = !loggedIn;
+  }
+  if (headerLoginBtn) {
+    headerLoginBtn.hidden = loggedIn;
+  }
+  if (logoutLinkEl) {
+    logoutLinkEl.hidden = !loggedIn;
+  }
+}
+
+syncHeaderAuthState(isAuthenticated ? (document.body.dataset.userEmail || "Signed in") : null);
+
+async function refreshModalCaptcha() {
+  try {
+    const res = await fetch("/api/auth/captcha");
+    const data = await res.json();
+    if (data.captcha_question) authCaptchaQ.textContent = data.captcha_question;
+  } catch (_) {
+    authCaptchaQ.textContent = "Unable to load captcha";
+  }
+}
+
+function setAuthMode(mode) {
+  authMode = mode;
+  authMsg.textContent = "";
+  authMsg.className = "auth-msg";
+
+  document.querySelectorAll(".auth-tab").forEach((t) => {
+    t.classList.toggle("active", t.dataset.mode === mode);
+  });
+
+  if (mode === "forgot") {
+    authModalTitle.textContent = "Forgot Password";
+    authTabs.hidden = true;
+    authPasswordWrap.hidden = true;
+    authCaptchaWrap.hidden = true;
+    authPassword.required = false;
+    authCaptcha.required = false;
+    authSubmitBtn.textContent = "Generate Reset Link";
+    authForgotToggle.hidden = true;
+    authBackLogin.hidden = false;
+  } else {
+    authModalTitle.textContent = mode === "signup" ? "Create an account" : "Sign in to check claim";
+    authTabs.hidden = false;
+    authPasswordWrap.hidden = false;
+    authCaptchaWrap.hidden = false;
+    authPassword.required = true;
+    authCaptcha.required = true;
+    authSubmitBtn.textContent = mode === "signup" ? "Create Account" : "Login";
+    authForgotToggle.hidden = mode !== "login";
+    authBackLogin.hidden = true;
+    authCaptcha.value = "";
+    refreshModalCaptcha();
+  }
+}
+
+function openAuthModal(mode = "login") {
+  if (appShell) appShell.classList.add("page-blur");
+  authBackdrop.classList.add("open");
+  setAuthMode(mode);
+  authEmail.focus();
+}
+
+function closeAuthModal() {
+  authBackdrop.classList.remove("open");
+  if (appShell) appShell.classList.remove("page-blur");
+  pendingClaimToCheck = null;
+}
+
+if (headerLoginBtn) {
+  headerLoginBtn.addEventListener("click", function () {
+    openAuthModal("login");
+  });
+}
+
+authCloseBtn.addEventListener("click", closeAuthModal);
+authRefreshBtn.addEventListener("click", refreshModalCaptcha);
+authForgotToggle.addEventListener("click", () => setAuthMode("forgot"));
+authBackLogin.addEventListener("click", () => setAuthMode("login"));
+
+document.querySelectorAll(".auth-tab").forEach((tab) => {
+  tab.addEventListener("click", () => setAuthMode(tab.dataset.mode));
+});
+
+authForm.addEventListener("submit", async function (e) {
+  e.preventDefault();
+  authMsg.textContent = "";
+  authMsg.className = "auth-msg";
+  authSubmitBtn.disabled = true;
+
+  try {
+    const res = await fetch("/api/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: authMode,
+        email: authEmail.value.trim(),
+        password: authPassword.value,
+        captcha: authCaptcha.value.trim(),
+      }),
+    });
+    const data = await res.json();
+
+    if (!res.ok || !data.ok) {
+      authMsg.textContent = data.error || "Authentication failed.";
+      if (data.captcha_question) authCaptchaQ.textContent = data.captcha_question;
+      authCaptcha.value = "";
+      return;
+    }
+
+    if (authMode === "forgot") {
+      authMsg.className = "auth-msg ok";
+      authMsg.textContent = data.reset_link
+        ? "Reset link: " + data.reset_link
+        : data.message;
+      return;
+    }
+
+    isAuthenticated = true;
+    syncHeaderAuthState(data.user_email || authEmail.value.trim());
+    const claimToRun = pendingClaimToCheck;
+    closeAuthModal();
+    if (claimToRun) {
+      runClaimCheck(claimToRun);
+    }
+  } catch (_) {
+    authMsg.textContent = "Could not reach the server.";
+  } finally {
+    authSubmitBtn.disabled = false;
+  }
+});
+
+async function runClaimCheck(claim) {
   analyzeBtn.disabled = true;
   result.classList.remove("show");
   statusEl.textContent = /^https?:\/\//i.test(claim)
@@ -675,6 +1058,15 @@ analyzeBtn.addEventListener("click", async function () {
     let data = {};
     try { data = await response.json(); } catch (e) { /* reply was not JSON */ }
 
+    if (response.status === 401 || data.auth_required) {
+      isAuthenticated = false;
+      syncHeaderAuthState(null);
+      pendingClaimToCheck = claim;
+      statusEl.textContent = "Please log in to check this claim.";
+      openAuthModal("login");
+      return;
+    }
+
     if (!response.ok) {
       throw new Error(data.error || "Something went wrong. Please try again.");
     }
@@ -690,6 +1082,23 @@ analyzeBtn.addEventListener("click", async function () {
   } finally {
     analyzeBtn.disabled = false;
   }
+}
+
+// Send the claim to our Flask backend (opens login modal if not logged in)
+analyzeBtn.addEventListener("click", function () {
+  const claim = news.value.trim();
+  if (claim.length < 10) {
+    statusEl.textContent = "Please enter at least 10 characters.";
+    return;
+  }
+
+  if (!isAuthenticated) {
+    pendingClaimToCheck = claim;
+    openAuthModal("login");
+    return;
+  }
+
+  runClaimCheck(claim);
 });
 
 // Separate News view switcher + 4-item pagination
