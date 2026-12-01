@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import random
@@ -10,6 +11,7 @@ from functools import wraps
 
 from flask import (
     Blueprint,
+    current_app,
     flash,
     jsonify,
     redirect,
@@ -18,13 +20,13 @@ from flask import (
     session,
     url_for,
 )
+from itsdangerous import BadSignature, URLSafeTimedSerializer
 from werkzeug.security import check_password_hash, generate_password_hash
 
 auth_bp = Blueprint("auth", __name__)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 USERS_FILE = os.path.join(BASE_DIR, "users.json")
-RESET_TOKENS = {}  # token -> {"email": str, "expires_at": float}
 RESET_TOKEN_TTL_SECONDS = 15 * 60
 RESET_COOLDOWN = {}  # email -> time of the last reset request (stops email spam)
 RESET_COOLDOWN_SECONDS = 60
@@ -57,20 +59,34 @@ def _generate_captcha():
     return f"{a} {op} {b} = ?"
 
 
-def _cleanup_expired_tokens(now=None):
-    current = time.time() if now is None else now
-    expired = [tok for tok, info in RESET_TOKENS.items() if info["expires_at"] <= current]
-    for tok in expired:
-        RESET_TOKENS.pop(tok, None)
+# ---------- Reset links: signed with SECRET_KEY, so they survive server restarts ----------
+def _reset_serializer():
+    return URLSafeTimedSerializer(current_app.secret_key, salt="password-reset")
+
+
+def _password_stamp(password_hash: str) -> str:
+    # A short fingerprint of the current password. It changes when the password changes,
+    # which makes a link stop working after it has been used once.
+    return hashlib.sha256(password_hash.encode("utf-8")).hexdigest()[:16]
+
+
+def _read_reset_token(token: str):
+    """Return the email if the link is valid, unexpired and unused. Otherwise None."""
+    try:
+        data = _reset_serializer().loads(token, max_age=RESET_TOKEN_TTL_SECONDS)
+    except BadSignature:                                     # tampered with, or older than 15 minutes
+        return None
+    if not isinstance(data, dict):
+        return None
+    user = _load_users().get(data.get("e"))
+    if not user or _password_stamp(user["password_hash"]) != data.get("p"):
+        return None                                          # account missing, or password already changed
+    return data["e"]
 
 
 def _create_reset_link(email: str) -> str:
-    _cleanup_expired_tokens()
-    token = secrets.token_urlsafe(24)
-    RESET_TOKENS[token] = {
-        "email": email,
-        "expires_at": time.time() + RESET_TOKEN_TTL_SECONDS,
-    }
+    user = _load_users()[email]
+    token = _reset_serializer().dumps({"e": email, "p": _password_stamp(user["password_hash"])})
     path = url_for("auth.reset_password", token=token)       # e.g. /reset-password/abc123
     base = os.getenv("BASE_URL", "").strip().rstrip("/")     # your real site address, set on Render
     if base:
@@ -129,6 +145,7 @@ def _dispatch_password_reset(email: str) -> None:
         _send_reset_email(email, reset_url)
     except Exception as exc:
         print(f"[ERROR sending reset email to {email}]: {exc}")
+        RESET_COOLDOWN.pop(email, None)                      # sending failed, so let them try again
 
 
 def login_required(view_func):
@@ -420,13 +437,10 @@ def forgot_password():
 
 @auth_bp.route("/reset-password/<token>", methods=["GET", "POST"])
 def reset_password(token):
-    _cleanup_expired_tokens()
-    token_info = RESET_TOKENS.get(token)
-    if not token_info:
+    email = _read_reset_token(token)
+    if not email:
         flash("This reset link is invalid or has expired.", "error")
         return redirect(url_for("auth.forgot_password"))
-
-    email = token_info["email"]
 
     if request.method == "POST":
         new_password = request.form.get("password") or ""
@@ -438,7 +452,6 @@ def reset_password(token):
         if email in users:
             users[email]["password_hash"] = generate_password_hash(new_password)
             _save_users(users)
-        RESET_TOKENS.pop(token, None)
         flash("Password updated. You can log in now.", "success")
         return redirect(url_for("auth.auth_page", mode="login"))
 
