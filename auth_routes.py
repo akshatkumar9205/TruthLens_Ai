@@ -8,6 +8,7 @@ import time
 from email.message import EmailMessage
 from functools import wraps
 
+import requests                                              # used to call the Brevo email API
 from dotenv import load_dotenv                               # make sure .env is read before we look for DATABASE_URL
 from flask import (
     Blueprint,
@@ -38,6 +39,10 @@ DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 RESET_TOKEN_TTL_SECONDS = 15 * 60
 RESET_COOLDOWN = {}  # email -> time of the last reset request (stops email spam)
 RESET_COOLDOWN_SECONDS = 60
+RESET_SENT_MESSAGE = (
+    "If this email is registered, a password reset link has been sent. "
+    "Please check your spam folder too."
+)
 
 if not DATABASE_URL:
     print("WARNING: DATABASE_URL is not set. Accounts are saved in users.json and will be lost on Render.")
@@ -191,11 +196,43 @@ def _create_reset_link(email: str, password_hash: str) -> str:
 
 
 def _send_reset_email(to_email: str, reset_url: str) -> None:
+    subject = "TruthLens AI - Reset Your Password"
+    body = (
+        "We received a request to reset your TruthLens AI password.\n\n"
+        f"Click this link to set a new password (valid for 15 minutes):\n{reset_url}\n\n"
+        "If you did not request this, you can safely ignore this email."
+    )
+    smtp_user = os.getenv("SMTP_USER", "").strip()
+    mail_from = (os.getenv("MAIL_FROM") or os.getenv("SMTP_FROM") or smtp_user).strip()
+
+    # Option 1: Brevo over HTTPS (works on Render's free plan)
+    brevo_key = os.getenv("BREVO_API_KEY", "").strip()
+    if brevo_key:
+        if not mail_from:
+            raise RuntimeError("Set MAIL_FROM (or SMTP_FROM) to the sender address you verified in Brevo.")
+        resp = requests.post(
+            "https://api.brevo.com/v3/smtp/email",
+            headers={
+                "api-key": brevo_key,
+                "accept": "application/json",
+                "content-type": "application/json",
+            },
+            json={
+                "sender": {"name": "TruthLens AI", "email": mail_from},
+                "to": [{"email": to_email}],
+                "subject": subject,
+                "textContent": body,
+            },
+            timeout=15,
+        )
+        if not resp.ok:
+            raise RuntimeError(f"Brevo error {resp.status_code}: {resp.text[:300]}")
+        return
+
+    # Option 2: Gmail SMTP (works on your own computer only; Render's free plan blocks it)
     smtp_host = os.getenv("SMTP_HOST", "smtp.gmail.com").strip()
     smtp_port = int(os.getenv("SMTP_PORT", "587").strip() or "587")
-    smtp_user = os.getenv("SMTP_USER", "").strip()
     smtp_pass = (os.getenv("SMTP_PASS") or os.getenv("SMTP_PASSWORD") or "").replace(" ", "").strip()
-    mail_from = (os.getenv("MAIL_FROM") or os.getenv("SMTP_FROM") or smtp_user).strip()
 
     if not smtp_user or not smtp_pass:                       # email isn't set up
         if os.getenv("DEV_PRINT_LINKS") == "1":              # only in your local .env
@@ -205,14 +242,10 @@ def _send_reset_email(to_email: str, reset_url: str) -> None:
         return
 
     msg = EmailMessage()
-    msg["Subject"] = "TruthLens AI - Reset Your Password"
+    msg["Subject"] = subject
     msg["From"] = mail_from
     msg["To"] = to_email
-    msg.set_content(
-        "We received a request to reset your TruthLens AI password.\n\n"
-        f"Click this link to set a new password (valid for 15 minutes):\n{reset_url}\n\n"
-        "If you did not request this, you can safely ignore this email."
-    )
+    msg.set_content(body)
 
     context = ssl.create_default_context()
     if smtp_port == 465:
@@ -425,7 +458,7 @@ def api_auth():
         _dispatch_password_reset(email)
         return jsonify({
             "ok": True,
-            "message": "If this email is registered, a password reset link has been sent to your email.",
+            "message": RESET_SENT_MESSAGE,
         })
 
     if not expected_captcha or captcha_input != expected_captcha:
@@ -514,10 +547,7 @@ def forgot_password():
         email = (request.form.get("email") or "").strip().lower()
         if email and "@" in email:
             _dispatch_password_reset(email)
-            flash(
-                "If this email is registered, a password reset link has been sent to your email.",
-                "success",
-            )
+            flash(RESET_SENT_MESSAGE, "success")
         else:
             flash("Please enter a valid email address.", "error")
     return render_template_string(FORGOT_HTML)
