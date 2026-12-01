@@ -6,3 +6,4 @@ flask-limiter
 gunicorn
 feedparser
 beautifulsoup4
+psycopg[binary]

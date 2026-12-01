@@ -2,13 +2,13 @@ import hashlib
 import json
 import os
 import random
-import secrets
 import smtplib
 import ssl
 import time
 from email.message import EmailMessage
 from functools import wraps
 
+from dotenv import load_dotenv                               # make sure .env is read before we look for DATABASE_URL
 from flask import (
     Blueprint,
     current_app,
@@ -23,13 +23,61 @@ from flask import (
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from werkzeug.security import check_password_hash, generate_password_hash
 
+try:
+    import psycopg                                           # PostgreSQL driver (for Neon)
+except ImportError:
+    psycopg = None
+
+load_dotenv()
+
 auth_bp = Blueprint("auth", __name__)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-USERS_FILE = os.path.join(BASE_DIR, "users.json")
+USERS_FILE = os.path.join(BASE_DIR, "users.json")            # only used if DATABASE_URL is not set
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 RESET_TOKEN_TTL_SECONDS = 15 * 60
 RESET_COOLDOWN = {}  # email -> time of the last reset request (stops email spam)
 RESET_COOLDOWN_SECONDS = 60
+
+if not DATABASE_URL:
+    print("WARNING: DATABASE_URL is not set. Accounts are saved in users.json and will be lost on Render.")
+
+_TABLE_READY = False
+
+
+class StorageError(Exception):
+    """Raised when the database can't be reached or a query fails."""
+
+
+@auth_bp.app_errorhandler(StorageError)
+def _storage_error(exc):
+    message = "The account service is busy right now. Please try again in a moment."
+    if request.path.startswith("/api/"):
+        return jsonify({"ok": False, "error": message}), 503
+    return message, 503
+
+
+# ---------- User storage: Neon database, or users.json as a fallback ----------
+def _db():
+    """Open a database connection and make sure the users table exists."""
+    global _TABLE_READY
+    if psycopg is None:
+        raise RuntimeError("psycopg is not installed. Run: py -m pip install \"psycopg[binary]\"")
+    conn = psycopg.connect(DATABASE_URL, connect_timeout=15, prepare_threshold=None)  # Neon may need a few seconds to wake up
+    try:
+        if not _TABLE_READY:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS users ("
+                "email TEXT PRIMARY KEY, "
+                "password_hash TEXT NOT NULL, "
+                "created_at TIMESTAMPTZ NOT NULL DEFAULT now())"
+            )
+            conn.commit()
+            _TABLE_READY = True
+    except Exception:
+        conn.close()
+        raise
+    return conn
 
 
 def _load_users():
@@ -46,6 +94,55 @@ def _load_users():
 def _save_users(users):
     with open(USERS_FILE, "w", encoding="utf-8") as f:
         json.dump(users, f, indent=2)
+
+
+def _get_user(email):
+    """Return {"password_hash": ...} for this email, or None if there is no such account."""
+    if not DATABASE_URL:
+        return _load_users().get(email)
+    try:
+        with _db() as conn:
+            row = conn.execute("SELECT password_hash FROM users WHERE email = %s", (email,)).fetchone()
+    except Exception as exc:
+        print("Database error (get user):", exc)
+        raise StorageError() from exc
+    return {"password_hash": row[0]} if row else None
+
+
+def _create_user(email, password_hash):
+    """Create an account. Returns False if the email is already registered."""
+    if not DATABASE_URL:
+        users = _load_users()
+        if email in users:
+            return False
+        users[email] = {"password_hash": password_hash}
+        _save_users(users)
+        return True
+    try:
+        with _db() as conn:
+            cur = conn.execute(
+                "INSERT INTO users (email, password_hash) VALUES (%s, %s) ON CONFLICT (email) DO NOTHING",
+                (email, password_hash),
+            )
+            return cur.rowcount == 1
+    except Exception as exc:
+        print("Database error (create user):", exc)
+        raise StorageError() from exc
+
+
+def _set_password(email, password_hash):
+    if not DATABASE_URL:
+        users = _load_users()
+        if email in users:
+            users[email]["password_hash"] = password_hash
+            _save_users(users)
+        return
+    try:
+        with _db() as conn:
+            conn.execute("UPDATE users SET password_hash = %s WHERE email = %s", (password_hash, email))
+    except Exception as exc:
+        print("Database error (set password):", exc)
+        raise StorageError() from exc
 
 
 def _generate_captcha():
@@ -76,17 +173,16 @@ def _read_reset_token(token: str):
         data = _reset_serializer().loads(token, max_age=RESET_TOKEN_TTL_SECONDS)
     except BadSignature:                                     # tampered with, or older than 15 minutes
         return None
-    if not isinstance(data, dict):
+    if not isinstance(data, dict) or not isinstance(data.get("e"), str):
         return None
-    user = _load_users().get(data.get("e"))
+    user = _get_user(data["e"])
     if not user or _password_stamp(user["password_hash"]) != data.get("p"):
         return None                                          # account missing, or password already changed
     return data["e"]
 
 
-def _create_reset_link(email: str) -> str:
-    user = _load_users()[email]
-    token = _reset_serializer().dumps({"e": email, "p": _password_stamp(user["password_hash"])})
+def _create_reset_link(email: str, password_hash: str) -> str:
+    token = _reset_serializer().dumps({"e": email, "p": _password_stamp(password_hash)})
     path = url_for("auth.reset_password", token=token)       # e.g. /reset-password/abc123
     base = os.getenv("BASE_URL", "").strip().rstrip("/")     # your real site address, set on Render
     if base:
@@ -133,14 +229,14 @@ def _send_reset_email(to_email: str, reset_url: str) -> None:
 
 
 def _dispatch_password_reset(email: str) -> None:
-    users = _load_users()
-    if email not in users:
+    user = _get_user(email)
+    if not user:
         return
     now = time.time()
     if now - RESET_COOLDOWN.get(email, 0) < RESET_COOLDOWN_SECONDS:
         return                                               # asked less than a minute ago: skip silently
     RESET_COOLDOWN[email] = now
-    reset_url = _create_reset_link(email)
+    reset_url = _create_reset_link(email, user["password_hash"])
     try:
         _send_reset_email(email, reset_url)
     except Exception as exc:
@@ -346,8 +442,6 @@ def api_auth():
             "captcha_question": _generate_captcha(),
         }), 400
 
-    users = _load_users()
-
     if action == "signup":
         if len(password) < 6:
             return jsonify({
@@ -355,18 +449,16 @@ def api_auth():
                 "error": "Password must be at least 6 characters long.",
                 "captcha_question": _generate_captcha(),
             }), 400
-        if email in users:
+        if not _create_user(email, generate_password_hash(password)):
             return jsonify({
                 "ok": False,
                 "error": "An account with this email already exists. Please log in.",
                 "captcha_question": _generate_captcha(),
             }), 400
-        users[email] = {"password_hash": generate_password_hash(password)}
-        _save_users(users)
         session["user_email"] = email
         return jsonify({"ok": True, "user_email": email, "message": "Account created and logged in."})
 
-    user = users.get(email)
+    user = _get_user(email)
     if user and check_password_hash(user["password_hash"], password):
         session["user_email"] = email
         return jsonify({"ok": True, "user_email": email, "message": "Login successful."})
@@ -395,22 +487,18 @@ def auth_page():
             flash("Incorrect captcha. Please try a new captcha.", "error")
             return render_template_string(AUTH_HTML, mode=mode, captcha_question=_generate_captcha())
 
-        users = _load_users()
-
         if mode == "signup":
             if len(password) < 6:
                 flash("Password must be at least 6 characters long.", "error")
-            elif email in users:
+            elif not _create_user(email, generate_password_hash(password)):
                 flash("An account with this email already exists. Please log in.", "error")
                 mode = "login"
             else:
-                users[email] = {"password_hash": generate_password_hash(password)}
-                _save_users(users)
                 session["user_email"] = email
                 flash("Account created and logged in.", "success")
                 return redirect("/")
         else:
-            user = users.get(email)
+            user = _get_user(email)
             if user and check_password_hash(user["password_hash"], password):
                 session["user_email"] = email
                 flash("Login successful.", "success")
@@ -448,10 +536,7 @@ def reset_password(token):
             flash("Password must be at least 6 characters long.", "error")
             return render_template_string(RESET_HTML)
 
-        users = _load_users()
-        if email in users:
-            users[email]["password_hash"] = generate_password_hash(new_password)
-            _save_users(users)
+        _set_password(email, generate_password_hash(new_password))
         flash("Password updated. You can log in now.", "success")
         return redirect(url_for("auth.auth_page", mode="login"))
 
