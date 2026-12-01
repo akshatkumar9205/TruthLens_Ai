@@ -21,7 +21,7 @@
 [hidden] { display: none !important; }
 body {
   margin: 0;
-  background: radial-gradient(ellipse at 75% -10%, #1b2d55, transparent 42%), var(--bg);
+  background: radial-gradient(ellipse at 75% -10%, rgba(27, 45, 85, 0.55), transparent 45%), rgba(11, 16, 32, 0.72);
   color: var(--text);
   font: 15px/1.55 system-ui, Arial;
   min-height: 100vh;
@@ -29,7 +29,21 @@ body {
   flex-direction: column;
   overflow-x: hidden;
 }
+
+/* ---------- Lightweight holographic Earth background ---------- */
+#holo-earth-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 45%, #07192f 0%, #030914 72%, #010409 100%);
+}
+
 #app-shell {
+  position: relative;
+  z-index: 1;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -42,7 +56,9 @@ body {
   user-select: none;
 }
 header {
-  border-bottom: 1px solid #ffffff12;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.16);
+  background: rgba(11, 16, 32, 0.65);
+  backdrop-filter: blur(8px);
   padding: 18px 5%;
   display: flex;
   align-items: center;
@@ -70,9 +86,9 @@ header {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  background: #172440;
+  background: rgba(23, 36, 64, 0.82);
   color: var(--text);
-  border: 1px solid #35466b;
+  border: 1px solid rgba(56, 189, 248, 0.25);
   border-radius: 10px;
   padding: 8px 13px;
   font-size: 13px;
@@ -91,8 +107,8 @@ main { flex: 1; width: 100%; max-width: 1000px; margin: auto; padding: 55px 22px
 .hero { text-align: center; margin-bottom: 35px; }
 .pill {
   color: #aebfff;
-  border: 1px solid #35466b;
-  background: #172440;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  background: rgba(23, 36, 64, 0.75);
   padding: 6px 12px;
   border-radius: 30px;
   font-size: 12px;
@@ -115,8 +131,10 @@ main { flex: 1; width: 100%; max-width: 1000px; margin: auto; padding: 55px 22px
 .layout { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, .8fr); gap: 18px; }
 .hidden-view { display: none; }
 .card {
-  background: linear-gradient(180deg, #141e34, #10182a);
-  border: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(20, 30, 52, 0.78), rgba(16, 24, 42, 0.82));
+  backdrop-filter: blur(7px);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+  box-shadow: 0 12px 32px rgba(2, 8, 20, 0.45), inset 0 1px 0 rgba(125, 211, 252, 0.12);
   border-radius: 17px;
   padding: 23px;
   min-width: 0;
@@ -133,8 +151,8 @@ textarea {
   height: 230px;
   margin-top: 18px;
   padding: 15px;
-  background: #0b1325;
-  border: 1px solid #2a3957;
+  background: rgba(11, 19, 37, 0.86);
+  border: 1px solid rgba(56, 189, 248, 0.24);
   border-radius: 11px;
   color: var(--text);
   font: 14px/1.6 system-ui;
@@ -143,7 +161,7 @@ textarea {
 button { border: 0; border-radius: 10px; padding: 12px 17px; font-weight: 750; cursor: pointer; flex-shrink: 0; }
 button:disabled { opacity: .55; cursor: wait; }
 .primary { background: linear-gradient(100deg, #7792ff, #55d5e4); color: #071225; }
-.secondary { background: #1a2741; color: #cbd6ef; border: 1px solid #30415f; }
+.secondary { background: rgba(26, 39, 65, 0.82); color: #cbd6ef; border: 1px solid rgba(56, 189, 248, 0.22); }
 .small { padding: 8px 12px; font-size: 12px; margin-top: 12px; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 14px; }
 .ocr-box {
@@ -230,8 +248,8 @@ button:disabled { opacity: .55; cursor: wait; }
   flex: 0 0 28px;
   height: 28px;
   border-radius: 50%;
-  background: #172440;
-  border: 1px solid #35466b;
+  background: rgba(23, 36, 64, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.3);
   color: var(--cyan);
   display: flex;
   align-items: center;
@@ -258,9 +276,9 @@ button:disabled { opacity: .55; cursor: wait; }
 }
 .news-controls { display: flex; align-items: center; gap: 8px; }
 select.country-select {
-  background: #0b1325;
+  background: rgba(11, 19, 37, 0.88);
   color: var(--text);
-  border: 1px solid #2a3957;
+  border: 1px solid rgba(56, 189, 248, 0.25);
   border-radius: 10px;
   padding: 9px 12px;
   font: 13px/1.2 system-ui;
@@ -273,8 +291,8 @@ select.country-select {
   margin-top: 14px;
 }
 .news-item {
-  background: #0b1325;
-  border: 1px solid #263451;
+  background: rgba(11, 19, 37, 0.78);
+  border: 1px solid rgba(56, 189, 248, 0.2);
   border-radius: 12px;
   padding: 15px;
   display: flex;
@@ -283,9 +301,9 @@ select.country-select {
 }
 .news-source-tag {
   align-self: flex-start;
-  background: #172440;
+  background: rgba(23, 36, 64, 0.85);
   color: var(--cyan);
-  border: 1px solid #2f436b;
+  border: 1px solid rgba(56, 189, 248, 0.28);
   border-radius: 999px;
   padding: 3px 10px;
   font-size: 11px;
@@ -320,7 +338,9 @@ footer {
   color: var(--muted);
   font-size: 12px;
   padding: 25px;
-  border-top: 1px solid #ffffff12;
+  border-top: 1px solid rgba(56, 189, 248, 0.14);
+  background: rgba(11, 16, 32, 0.65);
+  backdrop-filter: blur(8px);
 }
 
 /* ---------- Auth blur backdrop & centered modal ---------- */
@@ -464,6 +484,8 @@ footer {
 </style>
 </head>
 <body data-authenticated="{{ '1' if session.get("user_email") else '0' }}" data-user-email="{{ session.get("user_email") or '' }}">
+
+<canvas id="holo-earth-canvas" aria-hidden="true"></canvas>
 
 <div id="app-shell">
   <header>
@@ -659,6 +681,152 @@ footer {
     </div>
   </div>
 </div>
+
+<script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+<script>
+// Lightweight holographic blue Earth with data arcs & drag-to-rotate
+(function () {
+  const canvas = document.getElementById("holo-earth-canvas");
+  if (!canvas || !window.THREE) return;
+
+  let pageVisible = !document.hidden;
+  let rafId = null;
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+  camera.position.set(0, 0.3, 6.2);
+
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+
+  const earthGroup = new THREE.Group();
+  scene.add(earthGroup);
+
+  const RADIUS = 2.1;
+
+  earthGroup.add(new THREE.Mesh(
+    new THREE.SphereGeometry(RADIUS, 20, 16),
+    new THREE.MeshBasicMaterial({ color: 0x0ea5e9, wireframe: true, transparent: true, opacity: 0.16 })
+  ));
+
+  earthGroup.add(new THREE.Mesh(
+    new THREE.SphereGeometry(RADIUS * 0.985, 20, 16),
+    new THREE.MeshBasicMaterial({ color: 0x03152b, transparent: true, opacity: 0.58 })
+  ));
+
+  function latLonToVec3(lat, lon, r = RADIUS * 1.01) {
+    const phi = (90 - lat) * (Math.PI / 180);
+    const theta = (lon + 180) * (Math.PI / 180);
+    return new THREE.Vector3(
+      -r * Math.sin(phi) * Math.cos(theta),
+      r * Math.cos(phi),
+      r * Math.sin(phi) * Math.sin(theta)
+    );
+  }
+
+  const hubs = [
+    { lat: 28.6, lon: 77.2 },
+    { lat: 51.5, lon: -0.1 },
+    { lat: 40.7, lon: -74.0 },
+    { lat: 35.7, lon: 139.7 },
+    { lat: 1.35, lon: 103.8 },
+    { lat: -23.5, lon: -46.6 }
+  ];
+
+  const nodeGeo = new THREE.SphereGeometry(0.042, 8, 8);
+  const nodeMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
+  hubs.forEach((h) => {
+    const dot = new THREE.Mesh(nodeGeo, nodeMat);
+    dot.position.copy(latLonToVec3(h.lat, h.lon));
+    earthGroup.add(dot);
+  });
+
+  const routes = [[0, 1], [0, 4], [1, 2], [2, 5], [4, 3]];
+  const packetGeo = new THREE.SphereGeometry(0.03, 8, 8);
+  const packetMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const lineMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.36 });
+
+  const arcs = routes.map(([a, b], i) => {
+    const start = latLonToVec3(hubs[a].lat, hubs[a].lon);
+    const end = latLonToVec3(hubs[b].lat, hubs[b].lon);
+    const mid = start.clone().add(end).multiplyScalar(0.5);
+    mid.normalize().multiplyScalar(RADIUS + start.distanceTo(end) * 0.3);
+
+    const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
+    earthGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve.getPoints(32)), lineMat));
+
+    const packet = new THREE.Mesh(packetGeo, packetMat);
+    earthGroup.add(packet);
+    return { curve, packet, offset: i * 0.22, speed: 0.18 };
+  });
+
+  let dragging = false, lastX = 0, lastY = 0, velY = 0.0022;
+
+  window.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("input, textarea, button, a, select")) return;
+    dragging = true;
+    lastX = e.clientX;
+    lastY = e.clientY;
+  });
+
+  window.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    velY = dx * 0.0045;
+    earthGroup.rotation.y += velY;
+    earthGroup.rotation.x = Math.max(-1.0, Math.min(1.0, earthGroup.rotation.x + dy * 0.0045));
+  });
+
+  window.addEventListener("pointerup", () => {
+    dragging = false;
+    if (Math.abs(velY) < 0.001) velY = 0.0022;
+  });
+
+  window.addEventListener("resize", () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  const clock = new THREE.Clock();
+  function tick() {
+    rafId = null;
+    if (!pageVisible) return;
+
+    const t = clock.getElapsedTime();
+    if (!dragging) {
+      earthGroup.rotation.y += velY;
+      earthGroup.rotation.x *= 0.985;
+    }
+    arcs.forEach((arc) => {
+      arc.packet.position.copy(arc.curve.getPoint((t * arc.speed + arc.offset) % 1));
+    });
+
+    renderer.render(scene, camera);
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function syncLoop() {
+    if (pageVisible && !rafId) {
+      rafId = requestAnimationFrame(tick);
+    } else if (!pageVisible && rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    pageVisible = !document.hidden;
+    syncLoop();
+  });
+
+  syncLoop();
+})();
+</script>
 
 <script id="initial-news-data" type="application/json">{{ (headlines or [])|tojson }}</script>
 <script>
