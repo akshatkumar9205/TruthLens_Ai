@@ -1,0 +1,78 @@
+<!-- ========== Report a problem ========== -->
+<div class="modal-backdrop" id="report-backdrop" role="dialog" aria-modal="true" aria-labelledby="report-title">
+  <div class="modal-box">
+    <div class="auth-modal-head">
+      <h3 id="report-title">Report a problem</h3>
+      <button type="button" class="auth-close-btn" id="report-close" aria-label="Close">✕</button>
+    </div>
+
+    <form id="report-form">
+      <div class="auth-field">
+        <label for="report-category">What went wrong?</label>
+        <select id="report-category">
+          <option value="wrong_verdict">The verdict looks wrong</option>
+          <option value="wrong_sources">Sources are wrong or not relevant</option>
+          <option value="image_text">Image text was read wrongly</option>
+          <option value="link_read">The link or page was read wrongly</option>
+          <option value="other">Something else</option>
+        </select>
+      </div>
+
+      <div class="auth-field">
+        <label>About this claim</label>
+        <div class="report-context" id="report-context"></div>
+      </div>
+
+      <div class="auth-field" id="report-fix-wrap" hidden>
+        <label for="report-fix">What the text should say</label>
+        <textarea id="report-fix" rows="4" maxlength="2000"></textarea>
+        <label class="check-row" id="report-apply-row">
+          <input type="checkbox" id="report-apply"> Also put my corrected text in the analyzer box
+        </label>
+      </div>
+
+      <div class="auth-field">
+        <label for="report-comment">Details (optional if you corrected the text)</label>
+        <textarea id="report-comment" rows="3" maxlength="500" placeholder="Tell us what looks wrong"></textarea>
+      </div>
+
+      <div class="muted" style="margin-top:8px">Uploaded images are never saved, so the image itself is not sent with a report.</div>
+      <button type="submit" class="primary auth-submit-btn" id="report-submit">Send report</button>
+      <div class="auth-msg" id="report-msg"></div>
+    </form>
+  </div>
+</div>
+
+<!-- ========== Edit profile ========== -->
+<div class="modal-backdrop" id="profile-backdrop" role="dialog" aria-modal="true" aria-labelledby="profile-title">
+  <div class="modal-box">
+    <div class="auth-modal-head">
+      <h3 id="profile-title">Edit profile</h3>
+      <button type="button" class="auth-close-btn" id="profile-close" aria-label="Close">✕</button>
+    </div>
+
+    <form id="profile-form">
+      <div class="avatar-row">
+        <img class="avatar avatar-lg" id="profile-avatar-preview" alt="Your picture" width="84" height="84">
+        <div>
+          <input type="file" id="profile-photo" accept="image/png,image/jpeg,image/webp" hidden>
+          <div class="avatar-buttons">
+            <button type="button" class="secondary small" id="profile-photo-btn">Upload photo</button>
+            <button type="button" class="secondary small" id="profile-photo-remove">Use doodle</button>
+          </div>
+          <div class="muted">Photos are shrunk to 128 px. With no photo you get a doodle.</div>
+        </div>
+      </div>
+
+      <div class="auth-field">
+        <label for="profile-name">Display name</label>
+        <input id="profile-name" type="text" maxlength="40" required autocomplete="nickname">
+      </div>
+
+      <button type="submit" class="primary auth-submit-btn" id="profile-save">Save profile</button>
+      <div class="auth-msg" id="profile-msg"></div>
+    </form>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>

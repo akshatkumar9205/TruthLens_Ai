@@ -1,0 +1,79 @@
+<!-- ========== History view ========== -->
+<section class="card account-view" id="history-view" hidden>
+  <div class="view-head">
+    <div>
+      <h2>History</h2>
+      <div class="muted">Saved to your account. Only you can see it.</div>
+    </div>
+    <button type="button" class="secondary small back-btn" data-go="analyzer">← Back to analyzer</button>
+  </div>
+
+  <div class="tab-row" role="tablist">
+    <button type="button" class="tab-btn active" role="tab" data-tab="checks" aria-selected="true">Analyzer history</button>
+    <button type="button" class="tab-btn" role="tab" data-tab="news" aria-selected="false">News history</button>
+  </div>
+
+  <div id="hist-checks-pane">
+    <div class="pane-tools">
+      <span class="muted" id="hist-checks-count"></span>
+      <button type="button" class="secondary small danger" id="hist-checks-clear">Clear all</button>
+    </div>
+    <div class="rows" id="hist-checks-list"></div>
+  </div>
+
+  <div id="hist-news-pane" hidden>
+    <div class="pane-tools">
+      <span class="muted" id="hist-news-count"></span>
+      <button type="button" class="secondary small danger" id="hist-news-clear">Clear all</button>
+    </div>
+    <div class="rows" id="hist-news-list"></div>
+  </div>
+</section>
+
+<!-- ========== Dashboard view ========== -->
+<section class="card account-view" id="dashboard-view" hidden>
+  <div class="view-head">
+    <div>
+      <h2>Dashboard</h2>
+      <div class="muted">A quick look at your activity</div>
+    </div>
+    <button type="button" class="secondary small back-btn" data-go="analyzer">← Back to analyzer</button>
+  </div>
+
+  <div class="tiles">
+    <div class="tile"><b id="dash-checks">0</b><span>Claims checked</span></div>
+    <div class="tile"><b id="dash-news">0</b><span>Articles read</span></div>
+    <div class="tile"><b id="dash-reports">0</b><span>Reports sent</span></div>
+    <div class="tile"><b id="dash-week">0</b><span>Checks in last 7 days</span></div>
+  </div>
+
+  <div class="dash-grid">
+    <div>
+      <h3>Your verdicts</h3>
+      <div id="dash-verdicts"></div>
+    </div>
+    <div>
+      <h3>Last 7 days</h3>
+      <div class="daybars" id="dash-days"></div>
+    </div>
+  </div>
+
+  <h3>Recent activity</h3>
+  <div class="rows" id="dash-recent"></div>
+</section>
+
+<!-- ========== My reports view ========== -->
+<section class="card account-view" id="reports-view" hidden>
+  <div class="view-head">
+    <div>
+      <h2>My reports</h2>
+      <div class="muted">Problems you have reported. Thank you for helping improve the checker.</div>
+    </div>
+    <button type="button" class="secondary small back-btn" data-go="analyzer">← Back to analyzer</button>
+  </div>
+  <div class="pane-tools">
+    <span class="muted" id="reports-count"></span>
+    <button type="button" class="secondary small" id="new-report-btn">⚑ New report</button>
+  </div>
+  <div class="rows" id="reports-list"></div>
+</section>

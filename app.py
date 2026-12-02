@@ -1,7 +1,7 @@
 import os                                                    # to read environment variables like API keys
 import time                                                  # for cache expiry times
 import re                                                    # to tidy up claim text for the cache
-from flask import Flask, render_template, request, jsonify   # Flask tools
+from flask import Flask, render_template, request, jsonify, session   # Flask tools
 from werkzeug.middleware.proxy_fix import ProxyFix           # reads the real visitor IP behind Render's proxy
 from flask_limiter import Limiter                            # limits requests
 from flask_limiter.util import get_remote_address            # identifies a visitor by IP
@@ -12,6 +12,8 @@ from verdict import get_verdict                              # our AI function
 from news_feed import get_country_news, COUNTRY_EDITIONS     # country RSS headlines (no Serper/query)
 from link_tools import looks_like_url, get_page_text         # link support
 from auth_routes import auth_bp, login_required              # login / signup / forgot password / captcha
+from account_routes import account_bp, profile_for_template  # NEW: profile, history, reports, dashboard
+from user_data import add_check                              # NEW: saves each check to the user's history
 
 app = Flask(__name__)                                        # create the web app
 
@@ -24,6 +26,7 @@ app.secret_key = secret
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)   # trust Render's proxy for IP, https and host
 limiter = Limiter(get_remote_address, app=app)               # rate limiter (limits are set per route below)
 app.register_blueprint(auth_bp)                              # register /auth, /forgot-password, /logout, /api/auth
+app.register_blueprint(account_bp)                           # NEW: register /api/profile, /api/history/*, /api/reports, /api/dashboard
 
 app.config.update(
     MAX_CONTENT_LENGTH=6 * 1024 * 1024,                      # reject uploads over 6 MB early
@@ -103,10 +106,17 @@ def _extract_image_text(image_bytes: bytes, mime_type: str) -> str:
 def home():
     country = detect_country()
     headlines = get_country_news(country)
+    profile = None                                           # NEW: name + picture for the page header
+    if session.get("user_email"):
+        try:
+            profile = profile_for_template(session["user_email"])
+        except Exception as e:
+            print("Could not load profile:", e)              # the page still works without it
     return render_template(
         "index.html",
         headlines=headlines,
         selected_country=country,
+        profile=profile,
     )
 
 
@@ -163,6 +173,17 @@ def too_many(e):
     return jsonify(error="Usage limit reached. Please wait a bit and try again later."), 429
 
 
+def _save_and_reply(result, user_input, input_type, extra):
+    """NEW: save the finished check to this person's history, then send the answer to the browser."""
+    payload = {**result, **extra}                            # what the browser receives
+    try:
+        payload["history_id"] = add_check(                   # the browser needs this id to report a problem
+            session["user_email"], user_input, extra.get("source_url"), input_type, dict(payload))
+    except Exception as e:
+        print("Could not save history:", e)                  # never break a check because saving failed
+    return jsonify(payload)
+
+
 @app.route("/api/check", methods=["POST"])                   # the endpoint our JavaScript calls
 @login_required
 @limiter.limit("6 per minute")                               # per visitor: max 6 checks a minute
@@ -176,6 +197,9 @@ def check():
     if len(claim) > 2000:                                    # too long
         return jsonify(error="Please keep it under 2000 characters."), 400
 
+    user_input = claim                                       # NEW: what the person typed, kept for their history
+    input_type = "image" if body.get("input_type") == "image" else "text"   # NEW: the page says if text came from an image
+
     extra = {}                                               # extra info to show when a link was checked
     if looks_like_url(claim):                                # the user pasted a link
         try:
@@ -183,6 +207,7 @@ def check():
         except ValueError as e:
             return jsonify(error=str(e)), 400                # friendly message for the user
         extra = {"checked_title": page["title"], "source_url": claim}
+        input_type = "link"                                  # NEW
         claim = page["text"]                                 # from here on we check the page's text
         if len(claim) < 40:                                  # nothing useful found (paywall, JavaScript page)
             return jsonify(error="I couldn't read enough text from that page. Try pasting the headline instead."), 400
@@ -190,7 +215,7 @@ def check():
     key = cache_key(claim)                                   # tidy version of the claim
     hit = CACHE.get(key)                                     # did we already answer this?
     if hit and time.time() - hit[0] < CACHE_SECONDS:         # yes, and it is still fresh
-        return jsonify({**hit[1], **extra})                  # reuse it: no Serper or Gemini credit used
+        return _save_and_reply(hit[1], user_input, input_type, extra)   # reuse it: no Serper or Gemini credit used
 
     evidence = []                                            # all evidence goes in this list
     try:
@@ -205,10 +230,11 @@ def check():
         print("Search failed:", e)                           # check the terminal if results are empty
 
     if not evidence:                                         # nothing found = honest "don't know" (not cached)
-        return jsonify({"verdict": "UNVERIFIED", "confidence": "LOW", "sources": [], "sources_conflict": False,
-                        "explanation": "I could not find any sources about this claim, so I can't assess it. "
-                                       "That does not mean it is false; it may be very new or very local.",
-                        **extra})
+        return _save_and_reply(
+            {"verdict": "UNVERIFIED", "confidence": "LOW", "sources": [], "sources_conflict": False,
+             "explanation": "I could not find any sources about this claim, so I can't assess it. "
+                            "That does not mean it is false; it may be very new or very local."},
+            user_input, input_type, extra)
     try:
         result = get_verdict(claim, evidence)                # AI verdict
     except Exception as e:
@@ -218,7 +244,7 @@ def check():
     if len(CACHE) >= MAX_CACHE:                              # cache full?
         CACHE.pop(next(iter(CACHE)))                         # remove the oldest saved answer
     CACHE[key] = (time.time(), result)                       # save this answer for next time
-    return jsonify({**result, **extra})                      # send the answer (plus link info if any)
+    return _save_and_reply(result, user_input, input_type, extra)   # send the answer (plus link info if any)
 
 
 if __name__ == "__main__":

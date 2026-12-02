@@ -13,3 +13,4 @@ venv/
 
 # Editor
 .vscode/
+user_data.json

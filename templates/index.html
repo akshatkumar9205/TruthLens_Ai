@@ -482,6 +482,7 @@ footer {
   main { padding-top: 35px; }
 }
 </style>
+<link rel="stylesheet" href="{{ url_for('static', filename='account.css') }}">
 </head>
 <body data-authenticated="{{ '1' if session.get("user_email") else '0' }}" data-user-email="{{ session.get("user_email") or '' }}">
 
@@ -491,7 +492,17 @@ footer {
   <header>
     <div class="brand">◈ TruthLens <b>AI</b></div>
     <div class="header-actions">
-      <span class="user-email" id="header-user-email" {% if not session.get("user_email") %}hidden{% endif %}>{{ session.get("user_email") or '' }}</span>
+      <button type="button" class="profile-chip" id="profile-chip" aria-haspopup="true" aria-expanded="false" {% if not session.get("user_email") %}hidden{% endif %}>
+        <img class="avatar" id="chip-avatar" alt="" width="30" height="30" {% if profile %}src="{{ profile.avatar_url }}"{% endif %}>
+        <span class="profile-name" id="chip-name">{{ profile.name if profile else 'Account' }}</span>
+      </button>
+      <div class="profile-menu" id="profile-menu" hidden>
+        <button type="button" data-go="analyzer">Analyzer</button>
+        <button type="button" data-go="dashboard">Dashboard</button>
+        <button type="button" data-go="history">History</button>
+        <button type="button" data-go="reports">My reports</button>
+        <button type="button" id="edit-profile-btn">Edit profile</button>
+      </div>
       <button type="button" class="nav-news-btn" id="open-news-btn" aria-expanded="false" aria-controls="news-view">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/>
@@ -525,6 +536,7 @@ footer {
         <div class="actions">
           <button class="primary" id="analyze">Check this claim</button>
           <button class="secondary" id="clear">Clear</button>
+          <button type="button" class="secondary" id="analyzer-report-btn">⚑ Report a problem</button>
         </div>
 
         <div class="ocr-box">
@@ -603,7 +615,7 @@ footer {
             <li>Many news sites block automated readers. If a link fails, copy the headline and paste it instead.</li>
             <li>A link check uses the page’s headline and opening text, not the whole article.</li>
             <li>Please do not paste private or personal information.</li>
-            <li>Your recent checks are stored only in your own browser, and you can clear them any time.</li>
+            <li>Your checks and the news you open are saved to your account. You can delete them any time from History.</li>
             <li>The site uses free services with daily limits, so it may sometimes ask you to wait.</li>
           </ul>
         </div>
@@ -633,6 +645,7 @@ footer {
         <button type="button" class="secondary" id="show-more-news" hidden>Show more</button>
       </div>
     </section>
+  {% include "account_views.html" %}
   </main>
 
   <footer>TruthLens AI · Educational prototype · AI assessments can be wrong</footer>
@@ -681,6 +694,8 @@ footer {
     </div>
   </div>
 </div>
+
+{% include "account_modals.html" %}
 
 <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
 <script>
@@ -900,6 +915,7 @@ if (ocrBtn && imageInput) {
       }
 
       news.value = (data.text || "").slice(0, 2000);
+      if (window.TL) window.TL.setOcrText(news.value);
       if (ocrPreview) {
         ocrPreview.textContent = 'Extracted text loaded into the box. Review it and click "Check this claim".';
         ocrPreview.hidden = false;
@@ -930,7 +946,6 @@ function showResult(data) {
   document.getElementById("confidence").textContent = "Confidence: " + (data.confidence || "LOW");
   document.getElementById("conflict").hidden = !data.sources_conflict;
 
-  // When a link was checked, show which page we read
   const checked = document.getElementById("checked-page");
   checked.textContent = "";
   if (data.checked_title && /^https?:\/\//.test(data.source_url || "")) {
@@ -968,88 +983,15 @@ function showResult(data) {
   result.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
-// ---------- Check history (saved only in this browser) ----------
-const HISTORY_KEY = "truthlens_history_v1";
-const HISTORY_MAX = 10;
-const historyList = document.getElementById("history-list");
-const historyEmpty = document.getElementById("history-empty");
-const clearHistoryBtn = document.getElementById("clear-history");
-
-function loadHistory() {
-  try {
-    const raw = localStorage.getItem(HISTORY_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch (e) {
-    return [];   // storage blocked or data damaged: start fresh
-  }
-}
-
-function saveHistory(items) {
-  try {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(items));
-  } catch (e) {
-    /* storage full or blocked: history just won't be saved */
-  }
-}
-
-function renderHistory() {
-  const items = loadHistory();
-  historyList.textContent = "";
-  historyEmpty.hidden = items.length > 0;
-  clearHistoryBtn.hidden = items.length === 0;
-
-  items.forEach(function (h) {
-    if (!h || typeof h.claim !== "string" || !h.data) return;
-    const verdict = String(h.data.verdict || "UNVERIFIED");
-
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "hist-item";
-
-    const badge = document.createElement("span");
-    badge.className = "badge mini " + verdict.toLowerCase().replace(/ /g, "-");
-    badge.textContent = verdict;
-
-    const text = document.createElement("span");
-    text.className = "hist-text";
-    text.textContent = h.claim.length > 90 ? h.claim.slice(0, 90) + "…" : h.claim;
-
-    btn.append(badge, text);
-    btn.addEventListener("click", function () {
-      news.value = h.claim;
-      if (!isAuthenticated) {
-        result.classList.remove("show");
-        pendingClaimToCheck = h.claim;
-        statusEl.textContent = "Please log in to view or check this claim.";
-        openAuthModal("login");
-        return;
-      }
-      showResult(h.data);
-      statusEl.textContent = 'Showing a saved result. Click "Check this claim" to check again.';
-    });
-    historyList.appendChild(btn);
-  });
-}
-
+// ---------- Check history ----------
 function addToHistory(claim, data) {
-  const items = loadHistory().filter(function (h) { return h && h.claim !== claim; });
-  items.unshift({ claim: claim, time: Date.now(), data: data });
-  saveHistory(items.slice(0, HISTORY_MAX));
-  renderHistory();
+  if (window.TL) window.TL.afterCheck(claim, data);
 }
-
-clearHistoryBtn.addEventListener("click", function () {
-  saveHistory([]);
-  renderHistory();
-});
-
-renderHistory();   // show saved history when the page opens
 
 // ---------- Auth blur backdrop + popup modal ----------
 let isAuthenticated = document.body.dataset.authenticated === "1";
 let pendingClaimToCheck = null;
-let authMode = "login"; // "login" | "signup" | "forgot"
+let authMode = "login";
 
 const appShell = document.getElementById("app-shell");
 const authBackdrop = document.getElementById("auth-backdrop");
@@ -1068,23 +1010,21 @@ const authTabs = document.getElementById("auth-tabs");
 const authForgotToggle = document.getElementById("auth-forgot-toggle");
 const authBackLogin = document.getElementById("auth-back-login");
 const authModalTitle = document.getElementById("auth-modal-title");
-const headerEmailEl = document.getElementById("header-user-email");
 const headerLoginBtn = document.getElementById("header-login-btn");
 const logoutLinkEl = document.getElementById("logout-link");
 
 function syncHeaderAuthState(email) {
   const loggedIn = Boolean(email);
   document.body.dataset.authenticated = loggedIn ? "1" : "0";
-  if (headerEmailEl) {
-    headerEmailEl.textContent = loggedIn ? email : "";
-    headerEmailEl.hidden = !loggedIn;
-  }
+  const chipEl = document.getElementById("profile-chip");
+  if (chipEl) chipEl.hidden = !loggedIn;
   if (headerLoginBtn) {
     headerLoginBtn.hidden = loggedIn;
   }
   if (logoutLinkEl) {
     logoutLinkEl.hidden = !loggedIn;
   }
+  if (window.TL) window.TL.onAuthChange(loggedIn);
 }
 
 syncHeaderAuthState(isAuthenticated ? (document.body.dataset.userEmail || "Signed in") : null);
@@ -1220,7 +1160,7 @@ async function runClaimCheck(claim) {
     const response = await fetch("/api/check", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ claim: claim })
+      body: JSON.stringify({ claim: claim, input_type: (window.TL ? window.TL.inputType(claim) : "text") })
     });
 
     let data = {};
@@ -1252,7 +1192,6 @@ async function runClaimCheck(claim) {
   }
 }
 
-// Send the claim to our Flask backend (opens login modal if not logged in)
 analyzeBtn.addEventListener("click", function () {
   const claim = news.value.trim();
   if (claim.length < 10) {
@@ -1308,7 +1247,6 @@ analyzeBtn.addEventListener("click", function () {
     }
   }
 
-  // Remove the " - Outlet name" ending from a headline
   function cleanTitle(item) {
     let t = item.title || "";
     const suffix = " - " + (item.source || "");
@@ -1329,12 +1267,13 @@ analyzeBtn.addEventListener("click", function () {
     a.target = "_blank";
     a.rel = "noopener noreferrer";
     a.textContent = item.title || "Untitled";
+    a.addEventListener("click", function () { if (window.TL) window.TL.recordNewsRead(item); });
+    a.addEventListener("auxclick", function () { if (window.TL) window.TL.recordNewsRead(item); });
 
     const meta = document.createElement("div");
     meta.className = "news-meta";
     meta.textContent = formatPublishedTime(item.published);
 
-    // Button: copy this headline into the analyzer (does not run a check by itself)
     const checkBtn = document.createElement("button");
     checkBtn.type = "button";
     checkBtn.className = "secondary news-check-btn";
@@ -1442,5 +1381,6 @@ analyzeBtn.addEventListener("click", function () {
   }
 })();
 </script>
+<script src="{{ url_for('static', filename='account.js') }}"></script>
 </body>
 </html>

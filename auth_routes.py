@@ -7,9 +7,10 @@ import ssl
 import time
 from email.message import EmailMessage
 from functools import wraps
+from urllib.parse import quote
 
-import requests                                              # used to call the Brevo email API
-from dotenv import load_dotenv                               # make sure .env is read before we look for DATABASE_URL
+import requests
+from dotenv import load_dotenv
 from flask import (
     Blueprint,
     current_app,
@@ -25,7 +26,7 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 from werkzeug.security import check_password_hash, generate_password_hash
 
 try:
-    import psycopg                                           # PostgreSQL driver (for Neon)
+    import psycopg
 except ImportError:
     psycopg = None
 
@@ -34,15 +35,73 @@ load_dotenv()
 auth_bp = Blueprint("auth", __name__)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-USERS_FILE = os.path.join(BASE_DIR, "users.json")            # only used if DATABASE_URL is not set
+USERS_FILE = os.path.join(BASE_DIR, "users.json")
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 RESET_TOKEN_TTL_SECONDS = 15 * 60
-RESET_COOLDOWN = {}  # email -> time of the last reset request (stops email spam)
+RESET_COOLDOWN = {}
 RESET_COOLDOWN_SECONDS = 60
 RESET_SENT_MESSAGE = (
     "If this email is registered, a password reset link has been sent. "
     "Please check your spam folder too."
 )
+
+DOODLE_THEMES = [
+    ("#38bdf8", "#0f172a", "#a5f3fc"),
+    ("#818cf8", "#1e1b4b", "#e0e7ff"),
+    ("#34d399", "#062e22", "#a7f3d0"),
+    ("#f472b6", "#3b0724", "#fbcfe8"),
+    ("#fbbf24", "#2e1d04", "#fef3c7"),
+    ("#2dd4bf", "#042f2e", "#99f6e4"),
+]
+
+
+def generate_doodle_avatar(seed_text: str = "") -> str:
+    """Return a lightweight inline SVG data URI doodle avatar."""
+    accent, bg, eye = random.choice(DOODLE_THEMES)
+    style = random.randint(0, 3)
+    if style == 0:
+        shape = (
+            f'<circle cx="32" cy="34" r="18" fill="none" stroke="{accent}" stroke-width="3"/>'
+            f'<circle cx="26" cy="30" r="2.5" fill="{eye}"/>'
+            f'<circle cx="38" cy="30" r="2.5" fill="{eye}"/>'
+            f'<path d="M25 40 Q32 46 39 40" fill="none" stroke="{accent}" stroke-width="2.5" stroke-linecap="round"/>'
+            f'<path d="M18 16 L24 22 M46 16 L40 22" stroke="{eye}" stroke-width="2.2" stroke-linecap="round"/>'
+        )
+    elif style == 1:
+        shape = (
+            f'<rect x="15" y="16" width="34" height="32" rx="10" fill="none" stroke="{accent}" stroke-width="3"/>'
+            f'<circle cx="26" cy="31" r="2.5" fill="{eye}"/>'
+            f'<circle cx="38" cy="31" r="2.5" fill="{eye}"/>'
+            f'<line x1="25" y1="40" x2="39" y2="40" stroke="{accent}" stroke-width="2.5" stroke-linecap="round"/>'
+            f'<circle cx="32" cy="10" r="3" fill="{eye}"/>'
+        )
+    elif style == 2:
+        shape = (
+            f'<polygon points="32,12 50,46 14,46" fill="none" stroke="{accent}" stroke-width="3" stroke-linejoin="round"/>'
+            f'<circle cx="28" cy="34" r="2.2" fill="{eye}"/>'
+            f'<circle cx="36" cy="34" r="2.2" fill="{eye}"/>'
+            f'<path d="M27 40 Q32 43 37 40" fill="none" stroke="{accent}" stroke-width="2.2" stroke-linecap="round"/>'
+        )
+    else:
+        shape = (
+            f'<circle cx="32" cy="32" r="19" fill="none" stroke="{accent}" stroke-width="2.5" stroke-dasharray="5 3"/>'
+            f'<circle cx="25" cy="29" r="2.5" fill="{eye}"/>'
+            f'<circle cx="39" cy="29" r="2.5" fill="{eye}"/>'
+            f'<path d="M24 38 C28 43, 36 43, 40 38" fill="none" stroke="{accent}" stroke-width="2.5" stroke-linecap="round"/>'
+        )
+
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+        f'<rect width="64" height="64" rx="18" fill="{bg}"/>'
+        f"{shape}</svg>"
+    )
+    return "data:image/svg+xml;utf8," + quote(svg)
+
+
+def default_name_from_email(email: str) -> str:
+    local = (email or "user").split("@", 1)[0].replace(".", " ").replace("_", " ").strip()
+    return local.title() if local else "User"
+
 
 if not DATABASE_URL:
     print("WARNING: DATABASE_URL is not set. Accounts are saved in users.json and will be lost on Render.")
@@ -62,21 +121,24 @@ def _storage_error(exc):
     return message, 503
 
 
-# ---------- User storage: Neon database, or users.json as a fallback ----------
 def _db():
     """Open a database connection and make sure the users table exists."""
     global _TABLE_READY
     if psycopg is None:
-        raise RuntimeError("psycopg is not installed. Run: py -m pip install \"psycopg[binary]\"")
-    conn = psycopg.connect(DATABASE_URL, connect_timeout=15, prepare_threshold=None)  # Neon may need a few seconds to wake up
+        raise RuntimeError('psycopg is not installed. Run: py -m pip install "psycopg[binary]"')
+    conn = psycopg.connect(DATABASE_URL, connect_timeout=15, prepare_threshold=None)
     try:
         if not _TABLE_READY:
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS users ("
                 "email TEXT PRIMARY KEY, "
                 "password_hash TEXT NOT NULL, "
+                "name TEXT NOT NULL DEFAULT '', "
+                "avatar TEXT NOT NULL DEFAULT '', "
                 "created_at TIMESTAMPTZ NOT NULL DEFAULT now())"
             )
+            conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS name TEXT NOT NULL DEFAULT ''")
+            conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar TEXT NOT NULL DEFAULT ''")
             conn.commit()
             _TABLE_READY = True
     except Exception:
@@ -101,34 +163,67 @@ def _save_users(users):
         json.dump(users, f, indent=2)
 
 
+def _normalize_user_record(email: str, raw: dict) -> dict:
+    name = (raw.get("name") or "").strip() or default_name_from_email(email)
+    avatar = (raw.get("avatar") or "").strip() or generate_doodle_avatar(email)
+    return {
+        "email": email,
+        "password_hash": raw.get("password_hash", ""),
+        "name": name,
+        "avatar": avatar,
+    }
+
+
 def _get_user(email):
-    """Return {"password_hash": ...} for this email, or None if there is no such account."""
+    """Return user record for this email, or None if there is no such account."""
+    email = (email or "").strip().lower()
+    if not email:
+        return None
     if not DATABASE_URL:
-        return _load_users().get(email)
+        raw = _load_users().get(email)
+        return _normalize_user_record(email, raw) if isinstance(raw, dict) else None
     try:
         with _db() as conn:
-            row = conn.execute("SELECT password_hash FROM users WHERE email = %s", (email,)).fetchone()
+            row = conn.execute(
+                "SELECT password_hash, name, avatar FROM users WHERE email = %s",
+                (email,),
+            ).fetchone()
     except Exception as exc:
         print("Database error (get user):", exc)
         raise StorageError() from exc
-    return {"password_hash": row[0]} if row else None
+    if not row:
+        return None
+    return _normalize_user_record(email, {
+        "password_hash": row[0],
+        "name": row[1],
+        "avatar": row[2],
+    })
 
 
-def _create_user(email, password_hash):
+def _create_user(email, password_hash, name="", avatar=""):
     """Create an account. Returns False if the email is already registered."""
+    email = (email or "").strip().lower()
+    clean_name = (name or "").strip() or default_name_from_email(email)
+    clean_avatar = (avatar or "").strip() or generate_doodle_avatar(email)
     if not DATABASE_URL:
         users = _load_users()
         if email in users:
             return False
-        users[email] = {"password_hash": password_hash}
+        users[email] = {
+            "password_hash": password_hash,
+            "name": clean_name,
+            "avatar": clean_avatar,
+        }
         _save_users(users)
         return True
     try:
         with _db() as conn:
             cur = conn.execute(
-                "INSERT INTO users (email, password_hash) VALUES (%s, %s) ON CONFLICT (email) DO NOTHING",
-                (email, password_hash),
+                "INSERT INTO users (email, password_hash, name, avatar) "
+                "VALUES (%s, %s, %s, %s) ON CONFLICT (email) DO NOTHING",
+                (email, password_hash, clean_name, clean_avatar),
             )
+            conn.commit()
             return cur.rowcount == 1
     except Exception as exc:
         print("Database error (create user):", exc)
@@ -136,6 +231,7 @@ def _create_user(email, password_hash):
 
 
 def _set_password(email, password_hash):
+    email = (email or "").strip().lower()
     if not DATABASE_URL:
         users = _load_users()
         if email in users:
@@ -145,9 +241,16 @@ def _set_password(email, password_hash):
     try:
         with _db() as conn:
             conn.execute("UPDATE users SET password_hash = %s WHERE email = %s", (password_hash, email))
+            conn.commit()
     except Exception as exc:
         print("Database error (set password):", exc)
         raise StorageError() from exc
+
+
+def _sync_session_user(user: dict):
+    session["user_email"] = user["email"]
+    session["user_name"] = user["name"]
+    session["user_avatar"] = user["avatar"]
 
 
 def _generate_captcha():
@@ -161,38 +264,34 @@ def _generate_captcha():
     return f"{a} {op} {b} = ?"
 
 
-# ---------- Reset links: signed with SECRET_KEY, so they survive server restarts ----------
 def _reset_serializer():
     return URLSafeTimedSerializer(current_app.secret_key, salt="password-reset")
 
 
 def _password_stamp(password_hash: str) -> str:
-    # A short fingerprint of the current password. It changes when the password changes,
-    # which makes a link stop working after it has been used once.
     return hashlib.sha256(password_hash.encode("utf-8")).hexdigest()[:16]
 
 
 def _read_reset_token(token: str):
-    """Return the email if the link is valid, unexpired and unused. Otherwise None."""
     try:
         data = _reset_serializer().loads(token, max_age=RESET_TOKEN_TTL_SECONDS)
-    except BadSignature:                                     # tampered with, or older than 15 minutes
+    except BadSignature:
         return None
     if not isinstance(data, dict) or not isinstance(data.get("e"), str):
         return None
     user = _get_user(data["e"])
     if not user or _password_stamp(user["password_hash"]) != data.get("p"):
-        return None                                          # account missing, or password already changed
+        return None
     return data["e"]
 
 
 def _create_reset_link(email: str, password_hash: str) -> str:
     token = _reset_serializer().dumps({"e": email, "p": _password_stamp(password_hash)})
-    path = url_for("auth.reset_password", token=token)       # e.g. /reset-password/abc123
-    base = os.getenv("BASE_URL", "").strip().rstrip("/")     # your real site address, set on Render
+    path = url_for("auth.reset_password", token=token)
+    base = os.getenv("BASE_URL", "").strip().rstrip("/")
     if base:
-        return base + path                                   # fixed address, can't be faked by a forged Host header
-    return url_for("auth.reset_password", token=token, _external=True)   # local testing
+        return base + path
+    return url_for("auth.reset_password", token=token, _external=True)
 
 
 def _send_reset_email(to_email: str, reset_url: str) -> None:
@@ -205,7 +304,6 @@ def _send_reset_email(to_email: str, reset_url: str) -> None:
     smtp_user = os.getenv("SMTP_USER", "").strip()
     mail_from = (os.getenv("MAIL_FROM") or os.getenv("SMTP_FROM") or smtp_user).strip()
 
-    # Option 1: Brevo over HTTPS (works on Render's free plan)
     brevo_key = os.getenv("BREVO_API_KEY", "").strip()
     if brevo_key:
         if not mail_from:
@@ -229,13 +327,12 @@ def _send_reset_email(to_email: str, reset_url: str) -> None:
             raise RuntimeError(f"Brevo error {resp.status_code}: {resp.text[:300]}")
         return
 
-    # Option 2: Gmail SMTP (works on your own computer only; Render's free plan blocks it)
     smtp_host = os.getenv("SMTP_HOST", "smtp.gmail.com").strip()
     smtp_port = int(os.getenv("SMTP_PORT", "587").strip() or "587")
     smtp_pass = (os.getenv("SMTP_PASS") or os.getenv("SMTP_PASSWORD") or "").replace(" ", "").strip()
 
-    if not smtp_user or not smtp_pass:                       # email isn't set up
-        if os.getenv("DEV_PRINT_LINKS") == "1":              # only in your local .env
+    if not smtp_user or not smtp_pass:
+        if os.getenv("DEV_PRINT_LINKS") == "1":
             print(f"[DEV RESET LINK for {to_email}]: {reset_url}")
         else:
             print("Email is not configured, so no reset email was sent.")
@@ -267,14 +364,14 @@ def _dispatch_password_reset(email: str) -> None:
         return
     now = time.time()
     if now - RESET_COOLDOWN.get(email, 0) < RESET_COOLDOWN_SECONDS:
-        return                                               # asked less than a minute ago: skip silently
+        return
     RESET_COOLDOWN[email] = now
     reset_url = _create_reset_link(email, user["password_hash"])
     try:
         _send_reset_email(email, reset_url)
     except Exception as exc:
         print(f"[ERROR sending reset email to {email}]: {exc}")
-        RESET_COOLDOWN.pop(email, None)                      # sending failed, so let them try again
+        RESET_COOLDOWN.pop(email, None)
 
 
 def login_required(view_func):
@@ -335,6 +432,10 @@ AUTH_HTML = """
 
     <form method="post">
       <input type="hidden" name="mode" value="{{ mode }}" />
+      {% if mode == 'signup' %}
+      <label for="name">Display Name</label>
+      <input id="name" name="name" type="text" maxlength="60" placeholder="Your name" />
+      {% endif %}
       <label for="email">Email</label>
       <input id="email" name="email" type="email" required placeholder="you@example.com" />
 
@@ -437,9 +538,15 @@ RESET_HTML = """
 
 @auth_bp.route("/api/auth/captcha")
 def api_captcha():
+    email = session.get("user_email")
+    user = _get_user(email) if email else None
+    if user:
+        _sync_session_user(user)
     return jsonify({
         "captcha_question": _generate_captcha(),
-        "user_email": session.get("user_email"),
+        "user_email": user["email"] if user else None,
+        "user_name": user["name"] if user else "",
+        "user_avatar": user["avatar"] if user else "",
     })
 
 
@@ -448,6 +555,7 @@ def api_auth():
     body = request.get_json(silent=True) or request.form or {}
     action = (body.get("action") or body.get("mode") or "login").strip().lower()
     email = (body.get("email") or "").strip().lower()
+    name = (body.get("name") or "").strip()[:60]
     password = body.get("password") or ""
     captcha_input = str(body.get("captcha") or "").strip()
     expected_captcha = session.pop("captcha_answer", None)
@@ -482,19 +590,33 @@ def api_auth():
                 "error": "Password must be at least 6 characters long.",
                 "captcha_question": _generate_captcha(),
             }), 400
-        if not _create_user(email, generate_password_hash(password)):
+        doodle = generate_doodle_avatar(email)
+        if not _create_user(email, generate_password_hash(password), name=name, avatar=doodle):
             return jsonify({
                 "ok": False,
                 "error": "An account with this email already exists. Please log in.",
                 "captcha_question": _generate_captcha(),
             }), 400
-        session["user_email"] = email
-        return jsonify({"ok": True, "user_email": email, "message": "Account created and logged in."})
+        user = _get_user(email)
+        _sync_session_user(user)
+        return jsonify({
+            "ok": True,
+            "user_email": user["email"],
+            "user_name": user["name"],
+            "user_avatar": user["avatar"],
+            "message": "Account created and logged in.",
+        })
 
     user = _get_user(email)
     if user and check_password_hash(user["password_hash"], password):
-        session["user_email"] = email
-        return jsonify({"ok": True, "user_email": email, "message": "Login successful."})
+        _sync_session_user(user)
+        return jsonify({
+            "ok": True,
+            "user_email": user["email"],
+            "user_name": user["name"],
+            "user_avatar": user["avatar"],
+            "message": "Login successful.",
+        })
 
     return jsonify({
         "ok": False,
@@ -511,6 +633,7 @@ def auth_page():
 
     if request.method == "POST":
         mode = request.form.get("mode", "login")
+        name = (request.form.get("name") or "").strip()[:60]
         email = (request.form.get("email") or "").strip().lower()
         password = request.form.get("password") or ""
         captcha_input = (request.form.get("captcha") or "").strip()
@@ -523,17 +646,18 @@ def auth_page():
         if mode == "signup":
             if len(password) < 6:
                 flash("Password must be at least 6 characters long.", "error")
-            elif not _create_user(email, generate_password_hash(password)):
+            elif not _create_user(email, generate_password_hash(password), name=name, avatar=generate_doodle_avatar(email)):
                 flash("An account with this email already exists. Please log in.", "error")
                 mode = "login"
             else:
-                session["user_email"] = email
+                user = _get_user(email)
+                _sync_session_user(user)
                 flash("Account created and logged in.", "success")
                 return redirect("/")
         else:
             user = _get_user(email)
             if user and check_password_hash(user["password_hash"], password):
-                session["user_email"] = email
+                _sync_session_user(user)
                 flash("Login successful.", "success")
                 return redirect("/")
             flash("Invalid email or password.", "error")
@@ -575,6 +699,7 @@ def reset_password(token):
 
 @auth_bp.route("/logout")
 def logout():
-    session.pop("user_email", None)
+    for k in ("user_email", "user_name", "user_avatar"):
+        session.pop(k, None)
     flash("Logged out.", "success")
     return redirect("/")
