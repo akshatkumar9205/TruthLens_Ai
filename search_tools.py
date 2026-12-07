@@ -132,10 +132,11 @@ def google_search(claim, max_results=6):
         try:
             results = fn(claim, max_results=max_results)
             if results:
+                print(f"[SEARCH] Using {name}", flush=True)
                 return results
         except Exception as e:
             last_error = e
-            print(f"Search provider '{name}' failed, trying next:", e)
+            print(f"Search provider '{name}' failed, trying next:", e, flush=True)
 
     if last_error:
         raise RuntimeError(f"All search providers failed. Last error: {last_error}")

@@ -217,6 +217,7 @@ def check():
     if hit and time.time() - hit[0] < CACHE_SECONDS:         # yes, and it is still fresh
         return _save_and_reply(hit[1], user_input, input_type, extra)   # reuse it: no Serper or Gemini credit used
 
+    t_search = time.perf_counter()
     evidence = []                                            # all evidence goes in this list
     try:
         for r in fact_check_search(claim):                   # fact-checks first (skipped without a key)
@@ -228,6 +229,7 @@ def check():
             evidence.append({**r, "kind": "search"})
     except Exception as e:
         print("Search failed:", e)                           # check the terminal if results are empty
+    print(f"[TIMING] Search took: {time.perf_counter() - t_search:.2f}s (items={len(evidence)})")
 
     if not evidence:                                         # nothing found = honest "don't know" (not cached)
         return _save_and_reply(

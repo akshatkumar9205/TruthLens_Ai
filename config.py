@@ -11,3 +11,5 @@ FIRECRAWL_API_KEY   = os.getenv("FIRECRAWL_API_KEY")   # monthly free credits se
 BRIGHTDATA_API_KEY  = os.getenv("BRIGHTDATA_API_KEY")  # monthly free requests search API
 GEMINI_MODEL        = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")  # model name with a default
 SECRET_KEY = os.getenv("SECRET_KEY", "truthlens-dev-secret-change-me")
+GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
+GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile").strip()
