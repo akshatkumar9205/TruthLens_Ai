@@ -4,6 +4,7 @@ import os
 import random
 import smtplib
 import ssl
+import threading
 import time
 from email.message import EmailMessage
 from functools import wraps
@@ -16,6 +17,7 @@ from flask import (
     current_app,
     flash,
     jsonify,
+    make_response,
     redirect,
     render_template_string,
     request,
@@ -40,6 +42,75 @@ DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 RESET_TOKEN_TTL_SECONDS = 15 * 60
 RESET_COOLDOWN = {}
 RESET_COOLDOWN_SECONDS = 60
+
+# Failed-login throttling (in-memory, per process). Keys are tracked per client IP,
+# per client IP + account, and per account, so a single source cannot guess passwords
+# without bound and a distributed guesser is still capped per account.
+LOGIN_FAIL_WINDOW_SECONDS = 15 * 60
+LOGIN_MAX_FAILS_PER_IP = 20
+LOGIN_MAX_FAILS_PER_IP_EMAIL = 5
+LOGIN_MAX_FAILS_PER_EMAIL = 30
+LOGIN_FAILURES = {}
+LOGIN_FAILURES_LOCK = threading.Lock()
+LOGIN_LOCKED_MESSAGE = "Too many failed login attempts. Please try again later."
+
+
+def _login_keys(email):
+    ip = request.remote_addr or "unknown"
+    email = (email or "").strip().lower()
+    return [
+        (("ip", ip), LOGIN_MAX_FAILS_PER_IP),
+        (("ip_email", ip, email), LOGIN_MAX_FAILS_PER_IP_EMAIL),
+        (("email", email), LOGIN_MAX_FAILS_PER_EMAIL),
+    ]
+
+
+def _prune_login_failures(now):
+    cutoff = now - LOGIN_FAIL_WINDOW_SECONDS
+    for key in list(LOGIN_FAILURES):
+        recent = [t for t in LOGIN_FAILURES[key] if t > cutoff]
+        if recent:
+            LOGIN_FAILURES[key] = recent
+        else:
+            del LOGIN_FAILURES[key]
+
+
+def _login_retry_after(email):
+    """Return seconds until another login attempt is allowed (0 if allowed now)."""
+    now = time.time()
+    cutoff = now - LOGIN_FAIL_WINDOW_SECONDS
+    retry = 0
+    with LOGIN_FAILURES_LOCK:
+        for key, limit in _login_keys(email):
+            recent = [t for t in LOGIN_FAILURES.get(key, []) if t > cutoff]
+            if len(recent) >= limit:
+                retry = max(retry, int(recent[-limit] + LOGIN_FAIL_WINDOW_SECONDS - now) + 1)
+    return retry
+
+
+def _record_login_failure(email):
+    now = time.time()
+    with LOGIN_FAILURES_LOCK:
+        if len(LOGIN_FAILURES) > 10000:
+            _prune_login_failures(now)
+        for key, _limit in _login_keys(email):
+            LOGIN_FAILURES.setdefault(key, []).append(now)
+
+
+def _clear_login_failures(email):
+    with LOGIN_FAILURES_LOCK:
+        for key, _limit in _login_keys(email)[1:2]:
+            LOGIN_FAILURES.pop(key, None)
+
+
+def _login_locked_response(retry):
+    """JSON 429 response for the API login endpoint."""
+    response = jsonify({"ok": False, "error": LOGIN_LOCKED_MESSAGE, "retry_after": retry})
+    response.status_code = 429
+    response.headers["Retry-After"] = str(retry)
+    return response
+
+
 RESET_SENT_MESSAGE = (
     "If this email is registered, a password reset link has been sent. "
     "Please check your spam folder too."
@@ -602,6 +673,11 @@ def api_auth():
             "message": RESET_SENT_MESSAGE,
         })
 
+    if action != "signup":
+        retry_after = _login_retry_after(email)
+        if retry_after:
+            return _login_locked_response(retry_after)
+
     if not expected_captcha or captcha_input != expected_captcha:
         return jsonify({
             "ok": False,
@@ -642,6 +718,7 @@ def api_auth():
 
     user = _get_user(email)
     if user and check_password_hash(user["password_hash"], password):
+        _clear_login_failures(email)
         _sync_session_user(user)
         return jsonify({
             "ok": True,
@@ -651,6 +728,7 @@ def api_auth():
             "message": "Login successful.",
         })
 
+    _record_login_failure(email)
     return jsonify({
         "ok": False,
         "error": "Invalid email or password.",
@@ -672,6 +750,17 @@ def auth_page():
         captcha_input = (request.form.get("captcha") or "").strip()
         expected_captcha = session.pop("captcha_answer", None)
 
+        if mode != "signup":
+            retry_after = _login_retry_after(email)
+            if retry_after:
+                flash(LOGIN_LOCKED_MESSAGE, "error")
+                response = make_response(
+                    render_template_string(AUTH_HTML, mode=mode, captcha_question=_generate_captcha()),
+                    429,
+                )
+                response.headers["Retry-After"] = str(retry_after)
+                return response
+
         if not expected_captcha or captcha_input != expected_captcha:
             flash("Incorrect captcha. Please try a new captcha.", "error")
             return render_template_string(AUTH_HTML, mode=mode, captcha_question=_generate_captcha())
@@ -690,9 +779,11 @@ def auth_page():
         else:
             user = _get_user(email)
             if user and check_password_hash(user["password_hash"], password):
+                _clear_login_failures(email)
                 _sync_session_user(user)
                 flash("Login successful.", "success")
                 return redirect("/")
+            _record_login_failure(email)
             flash("Invalid email or password.", "error")
 
     return render_template_string(AUTH_HTML, mode=mode, captcha_question=_generate_captcha())
