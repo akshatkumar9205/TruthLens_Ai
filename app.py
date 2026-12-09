@@ -1,7 +1,7 @@
 import os                                                    # to read environment variables like API keys
 import time                                                  # for cache expiry times
 import re                                                    # to tidy up claim text for the cache
-from flask import Flask, render_template, request, jsonify, session   # Flask tools
+from flask import Flask, render_template, request, jsonify, session, redirect   # Flask tools
 from werkzeug.middleware.proxy_fix import ProxyFix           # reads the real visitor IP behind Render's proxy
 from flask_limiter import Limiter                            # limits requests
 from flask_limiter.util import get_remote_address            # identifies a visitor by IP
@@ -28,12 +28,30 @@ limiter = Limiter(get_remote_address, app=app)               # rate limiter (lim
 app.register_blueprint(auth_bp)                              # register /auth, /forgot-password, /logout, /api/auth
 app.register_blueprint(account_bp)                           # NEW: register /api/profile, /api/history/*, /api/reports, /api/dashboard
 
+# Secure by default: the login cookie is HTTPS-only unless COOKIE_SECURE is explicitly set to "0"
+# (intended only for local development over plain http).
+COOKIE_SECURE = (os.getenv("COOKIE_SECURE") or "1").strip() != "0"
+
 app.config.update(
     MAX_CONTENT_LENGTH=6 * 1024 * 1024,                      # reject uploads over 6 MB early
     SESSION_COOKIE_HTTPONLY=True,                            # JavaScript can't read the login cookie
     SESSION_COOKIE_SAMESITE="Lax",                           # blocks most cross-site cookie abuse
-    SESSION_COOKIE_SECURE=os.getenv("COOKIE_SECURE") == "1", # https-only cookie when COOKIE_SECURE=1 (set on Render only)
+    SESSION_COOKIE_SECURE=COOKIE_SECURE,                     # https-only cookie unless COOKIE_SECURE=0 (local dev)
 )
+
+
+@app.before_request
+def enforce_https():
+    """Redirect plaintext requests to HTTPS before any session or route handling occurs."""
+    if COOKIE_SECURE and not request.is_secure:              # ProxyFix supplies the scheme from X-Forwarded-Proto
+        return redirect(request.url.replace("http://", "https://", 1), code=301)
+
+
+@app.after_request
+def add_hsts(response):
+    if COOKIE_SECURE and request.is_secure:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
 
 CACHE = {}                                                   # saved answers: {claim: (time saved, result)}
 CACHE_SECONDS = 24 * 60 * 60                                 # keep an answer for 24 hours
