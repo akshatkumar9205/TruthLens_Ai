@@ -359,10 +359,9 @@ def _send_reset_email(to_email: str, reset_url: str) -> None:
     smtp_pass = (os.getenv("SMTP_PASS") or os.getenv("SMTP_PASSWORD") or "").replace(" ", "").strip()
 
     if not smtp_user or not smtp_pass:
-        if os.getenv("DEV_PRINT_LINKS") == "1":
-            print(f"[DEV RESET LINK for {to_email}]: {reset_url}")
-        else:
-            print("Email is not configured, so no reset email was sent.")
+        # The reset URL embeds a replayable bearer token and must never be written to
+        # stdout or any log sink, including in development (DEV_PRINT_LINKS is ignored).
+        print("Email is not configured, so no reset email was sent.")
         return
 
     msg = EmailMessage()
