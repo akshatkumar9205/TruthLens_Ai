@@ -116,6 +116,43 @@ RESET_SENT_MESSAGE = (
     "Please check your spam folder too."
 )
 
+# Forgot-password request throttling (in-memory, per process). Every request is counted,
+# whether or not the address is registered, so the limit neither depends on nor reveals
+# account existence. A per-client-IP cap bounds a single source; a global cap bounds the
+# total volume of outbound reset mail that rotating addresses or source IPs can trigger.
+RESET_REQUEST_WINDOW_SECONDS = 15 * 60
+RESET_MAX_REQUESTS_PER_IP = 5
+RESET_MAX_REQUESTS_GLOBAL = 100
+RESET_REQUESTS = {}
+RESET_REQUESTS_LOCK = threading.Lock()
+RESET_THROTTLED_MESSAGE = "Too many password reset requests. Please try again later."
+
+
+def _reset_request_retry_after():
+    """Record a forgot-password request and return seconds to wait if it is over limit (0 if allowed)."""
+    now = time.time()
+    cutoff = now - RESET_REQUEST_WINDOW_SECONDS
+    ip = request.remote_addr or "unknown"
+    retry = 0
+    with RESET_REQUESTS_LOCK:
+        if len(RESET_REQUESTS) > 10000:
+            for key in list(RESET_REQUESTS):
+                kept = [t for t in RESET_REQUESTS[key] if t > cutoff]
+                if kept:
+                    RESET_REQUESTS[key] = kept
+                else:
+                    del RESET_REQUESTS[key]
+        checks = [(("ip", ip), RESET_MAX_REQUESTS_PER_IP), (("global",), RESET_MAX_REQUESTS_GLOBAL)]
+        for key, limit in checks:
+            recent = [t for t in RESET_REQUESTS.get(key, []) if t > cutoff]
+            RESET_REQUESTS[key] = recent
+            if len(recent) >= limit:
+                retry = max(retry, int(recent[-limit] + RESET_REQUEST_WINDOW_SECONDS - now) + 1)
+        if not retry:
+            for key, _limit in checks:
+                RESET_REQUESTS[key].append(now)
+    return retry
+
 DOODLE_THEMES = [
     ("#38bdf8", "#0f172a", "#a5f3fc"),
     ("#818cf8", "#1e1b4b", "#e0e7ff"),
@@ -667,6 +704,12 @@ def api_auth():
     if action == "forgot":
         if not email or "@" not in email:
             return jsonify({"ok": False, "error": "Please enter a valid email address."}), 400
+        retry_after = _reset_request_retry_after()
+        if retry_after:
+            response = jsonify({"ok": False, "error": RESET_THROTTLED_MESSAGE, "retry_after": retry_after})
+            response.status_code = 429
+            response.headers["Retry-After"] = str(retry_after)
+            return response
         _dispatch_password_reset(email)
         return jsonify({
             "ok": True,
@@ -794,6 +837,12 @@ def forgot_password():
     if request.method == "POST":
         email = (request.form.get("email") or "").strip().lower()
         if email and "@" in email:
+            retry_after = _reset_request_retry_after()
+            if retry_after:
+                flash(RESET_THROTTLED_MESSAGE, "error")
+                response = make_response(render_template_string(FORGOT_HTML), 429)
+                response.headers["Retry-After"] = str(retry_after)
+                return response
             _dispatch_password_reset(email)
             flash(RESET_SENT_MESSAGE, "success")
         else:
