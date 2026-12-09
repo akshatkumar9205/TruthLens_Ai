@@ -7,7 +7,7 @@ import ssl
 import time
 from email.message import EmailMessage
 from functools import wraps
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import requests
 from dotenv import load_dotenv
@@ -285,13 +285,40 @@ def _read_reset_token(token: str):
     return data["e"]
 
 
-def _create_reset_link(email: str, password_hash: str) -> str:
-    token = _reset_serializer().dumps({"e": email, "p": _password_stamp(password_hash)})
-    path = url_for("auth.reset_password", token=token)
+# Hostnames for which the request-derived origin is considered safe (local development only).
+# urlsplit().hostname returns IPv6 addresses without brackets, so "::1" matches "[::1]:5000".
+_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def _trusted_base_url():
+    """Return the origin used in reset links, or None if no trustworthy origin is available.
+
+    The configured BASE_URL is always preferred. Without it, the request-derived origin is
+    accepted only for loopback hosts (local development); any other Host / X-Forwarded-Host
+    value is attacker-controllable and must never be placed in an emailed reset link.
+    """
+    # Operator-configured origin: not influenced by the client, so always safe to use.
     base = os.getenv("BASE_URL", "").strip().rstrip("/")
     if base:
-        return base + path
-    return url_for("auth.reset_password", token=token, _external=True)
+        return base
+    # No BASE_URL: inspect the request host (which ProxyFix may have populated from
+    # X-Forwarded-Host) and only trust it if it is a loopback name.
+    try:
+        hostname = urlsplit("//" + request.host).hostname
+    except ValueError:
+        # Malformed Host header (e.g. invalid port); treat as untrusted.
+        return None
+    if hostname and hostname.lower() in _LOOPBACK_HOSTS:
+        return request.host_url.rstrip("/")
+    # Any other host could be attacker-supplied; the caller must refuse to send a link.
+    return None
+
+
+def _create_reset_link(email: str, password_hash: str, base: str) -> str:
+    token = _reset_serializer().dumps({"e": email, "p": _password_stamp(password_hash)})
+    # `base` must come from _trusted_base_url(); we deliberately avoid url_for(_external=True)
+    # because it builds the origin from the (spoofable) request host.
+    return base + url_for("auth.reset_password", token=token)
 
 
 def _send_reset_email(to_email: str, reset_url: str) -> None:
@@ -359,6 +386,13 @@ def _send_reset_email(to_email: str, reset_url: str) -> None:
 
 
 def _dispatch_password_reset(email: str) -> None:
+    # Resolve the trusted origin first, before any token is minted or emailed. Failing here
+    # (instead of falling back to the request host) prevents Host-header poisoning from
+    # sending a valid reset token to an attacker-controlled origin.
+    base = _trusted_base_url()
+    if not base:
+        print("[ERROR] Password reset not sent: set BASE_URL to the public site origin.")
+        return
     user = _get_user(email)
     if not user:
         return
@@ -366,7 +400,7 @@ def _dispatch_password_reset(email: str) -> None:
     if now - RESET_COOLDOWN.get(email, 0) < RESET_COOLDOWN_SECONDS:
         return
     RESET_COOLDOWN[email] = now
-    reset_url = _create_reset_link(email, user["password_hash"])
+    reset_url = _create_reset_link(email, user["password_hash"], base)
     try:
         _send_reset_email(email, reset_url)
     except Exception as exc:
