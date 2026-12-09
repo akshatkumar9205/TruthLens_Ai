@@ -24,7 +24,21 @@ if not secret:                                               # no key set
 app.secret_key = secret
 
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)   # trust Render's proxy for IP, https and host
-limiter = Limiter(get_remote_address, app=app)               # rate limiter (limits are set per route below)
+
+# Rate-limit counters must be shared by every worker/instance, otherwise each process counts separately and the
+# per-user and site-wide limits (which protect Gemini/Serper quota) can be exceeded. Set RATELIMIT_STORAGE_URI
+# (e.g. redis://:password@host:6379/0 or rediss://...) in any multi-worker or multi-instance deployment.
+RATELIMIT_STORAGE_URI = (os.getenv("RATELIMIT_STORAGE_URI") or "").strip()
+if not RATELIMIT_STORAGE_URI:
+    print("WARNING: RATELIMIT_STORAGE_URI is not set. Rate limits are kept in process memory and are only "
+          "accurate for a single-process deployment.")
+    RATELIMIT_STORAGE_URI = "memory://"
+
+limiter = Limiter(
+    get_remote_address,
+    app=app,                                                 # rate limiter (limits are set per route below)
+    storage_uri=RATELIMIT_STORAGE_URI,                       # shared store so all workers use the same counters
+)
 app.register_blueprint(auth_bp)                              # register /auth, /forgot-password, /logout, /api/auth
 app.register_blueprint(account_bp)                           # NEW: register /api/profile, /api/history/*, /api/reports, /api/dashboard
 
